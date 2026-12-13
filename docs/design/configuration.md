@@ -49,6 +49,24 @@ CPU 频率是全局唯一的绝对参考，其余时钟域通过比例关系派�
 
 CPU 子组件若需异频运行，可在其 YAML 中显式设置 `frequency_mhz` 覆盖。
 
+```mermaid
+flowchart TB
+    CPU_FREQ["cpu.yaml<br/>frequency_mhz: 2000.0<br/>唯一绝对参考"]
+    CPU_FREQ -->|"省略 frequency_mhz<br/>→ 继承"| CPU_SUBS["CPU 子组件<br/>L1I / L1D / Fetch / Decode<br/>RS / ROB / LSQ / RF / EU"]
+    CPU_FREQ -->|"clock_divider: 2"| AXI_FREQ["axi.yaml<br/>axi_freq = 2000 / 2 = 1000 MHz"]
+    CPU_FREQ -.->|"可选覆盖"| CPU_OVERRIDE["异频子组件<br/>显式 frequency_mhz"]
+
+    PRESET["dram.yaml<br/>timing_preset: DDR4_2400R"]
+    PRESET -->|"tCK 推导"| DRAM_FREQ["DRAM 频率<br/>1000 / tCK = 1200.48 MHz"]
+
+    style CPU_FREQ fill:#1565c0,stroke:#0d47a1,stroke-width:3px,color:#fff
+    style CPU_SUBS fill:#bbdefb,stroke:#1565c0,stroke-width:2px
+    style CPU_OVERRIDE fill:#e3f2fd,stroke:#1565c0,stroke-dasharray: 5 5
+    style AXI_FREQ fill:#ffe0b2,stroke:#ef6c00,stroke-width:2px
+    style PRESET fill:#c8e6c9,stroke:#2e7d32,stroke-width:2px
+    style DRAM_FREQ fill:#a5d6a7,stroke:#2e7d32,stroke-width:2px
+```
+
 ### 默认频率
 
 | 组件 | 默认频率 | 说明 |
@@ -87,6 +105,48 @@ Ramulator2 返回实际 `tCK`，初始化时换算为频率并存入
 | `fp_latency` | 4 | 其余浮点运算 |
 | `fp_div_latency` | 10 | `fdiv.s` |
 | `fp_sqrt_latency` | 14 | `fsqrt.s` |
+
+```mermaid
+flowchart LR
+    IF["IF<br/>1 cycle<br/>L1I 命中"] --> ID["ID<br/>decode_depth<br/>= 1"]
+    ID --> DISPATCH["Dispatch<br/>ROB/RS 分配"]
+    DISPATCH --> EX["执行延迟<br/>按 Opcode 类别"]
+    EX --> WB["WB<br/>ROB 按序提交"]
+
+    subgraph LATENCIES["PipelineTiming.instruction_delay(op)"]
+        ALU["alu_latency = 2"]
+        BR["branch_latency = 2"]
+        JMP["jump_latency = 1"]
+        LS["load_store_latency = 4"]
+        VEC["vector_latency = 3"]
+        FP["fp_latency = 4"]
+        FPDIV["fp_div_latency = 10"]
+        FPSQRT["fp_sqrt_latency = 14"]
+    end
+
+    DISPATCH -. 选其一 .-> ALU
+    DISPATCH -. 选其一 .-> BR
+    DISPATCH -. 选其一 .-> JMP
+    DISPATCH -. 选其一 .-> LS
+    DISPATCH -. 选其一 .-> VEC
+    DISPATCH -. 选其一 .-> FP
+    DISPATCH -. 选其一 .-> FPDIV
+    DISPATCH -. 选其一 .-> FPSQRT
+
+    style IF fill:#e3f2fd,stroke:#1565c0
+    style ID fill:#e3f2fd,stroke:#1565c0
+    style DISPATCH fill:#fff3e0,stroke:#ef6c00
+    style WB fill:#e8f5e9,stroke:#2e7d32
+    style LATENCIES fill:#f5f5f5,stroke:#757575
+    style ALU fill:#fff,stroke:#1565c0
+    style BR fill:#fff,stroke:#1565c0
+    style JMP fill:#fff,stroke:#1565c0
+    style LS fill:#fff,stroke:#1565c0
+    style VEC fill:#fff,stroke:#1565c0
+    style FP fill:#fff,stroke:#1565c0
+    style FPDIV fill:#ffcdd2,stroke:#c62828
+    style FPSQRT fill:#ffcdd2,stroke:#c62828
+```
 
 IF 阶段固定为 1 个握手周期，其 L1I 命中延迟由 `l1i.yaml` 的
 `access_latency_cycles` 控制；WB 为 ROB 每周期按 `width` 按序提交。因此一条

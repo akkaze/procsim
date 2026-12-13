@@ -71,21 +71,76 @@ L1I 的命中延迟仍由 `l1i.yaml` 的 `access_latency_cycles` 单独控制，
 
 ## 总体结构
 
-```text
-Fetch ------> L1I -----+
-                       |
-Decode / ROB / RS / EU  +--> AXI4MemoryPort  <--- AXI 时钟
-                       |          |
-LSQ --------> L1D -----+          v
-                              MainMemory
-                               /      |
-                              /       v
-                    SparseMemory    Ramulator2    <--- DRAM 时钟
-                                     GenericDRAM/DDR4
+```mermaid
+flowchart LR
+    subgraph CPU_DOM["CPU 时钟域 (cpu.yaml frequency_mhz)"]
+        direction TB
+        FETCH["Fetch<br/>IF 阶段"]
+        DECODE["Decode<br/>ID 阶段"]
+        ROB["ReorderBuffer<br/>按序提交"]
+        RS["ReservationStation<br/>乱序发射"]
+        LSQ["LoadStoreQueue<br/>访存排队"]
+        EU["执行单元<br/>Int / Branch / Vector / FP"]
+        RF["寄存器堆<br/>GPR / VRF / FPR"]
+        L1I["L1I Cache<br/>只读"]
+        L1D["L1D Cache<br/>写回"]
 
-CPU 各组件与 L1I/L1D 使用各自配置的时钟
-Clock 提供全局时间轴，n_ticks 始终统计 CPU cycles
+        FETCH --> L1I
+        FETCH --> DECODE
+        DECODE --> ROB
+        ROB --> RS
+        RS --> EU
+        ROB --> LSQ
+        LSQ --> L1D
+        EU --> RF
+        RF --> ROB
+    end
+
+    subgraph AXI_DOM["AXI 时钟域 (cpu_freq / clock_divider)"]
+        AXI["AXI4MemoryPort<br/>outstanding + 反压"]
+    end
+
+    subgraph DRAM_DOM["DRAM 时钟域 (由 timing_preset 推导)"]
+        MM["MainMemory<br/>数据 + DRAM 时序"]
+        SPARSE["SparseMemory<br/>字节存储"]
+        RAM["Ramulator2<br/>DDR4 控制器"]
+        MM --- SPARSE
+        MM --- RAM
+    end
+
+    TM["TimedMemory<br/>异步请求适配"]
+
+    L1I -. 命中直读 .-> MM
+    L1D -. 命中直读 .-> MM
+    L1I == miss fill ==> TM
+    L1D == miss fill ==> TM
+    TM == request/response ==> AXI
+    AXI == burst ==> MM
+
+    style CPU_DOM fill:#e3f2fd,stroke:#1565c0,stroke-width:2px
+    style AXI_DOM fill:#fff3e0,stroke:#ef6c00,stroke-width:2px
+    style DRAM_DOM fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px
+    style TM fill:#fce4ec,stroke:#c2185b,stroke-width:2px,stroke-dasharray: 5 5
+    style FETCH fill:#bbdefb,stroke:#1565c0
+    style L1I fill:#bbdefb,stroke:#1565c0
+    style L1D fill:#bbdefb,stroke:#1565c0
+    style AXI fill:#ffe0b2,stroke:#ef6c00
+    style MM fill:#c8e6c9,stroke:#2e7d32
+    style RAM fill:#a5d6a7,stroke:#2e7d32
+    style SPARSE fill:#a5d6a7,stroke:#2e7d32
 ```
+
+**图例说明**：
+
+| 颜色/线型 | 含义 |
+|---|---|
+| 🔵 蓝色子图 | CPU 时钟域，所有组件默认继承 `cpu.yaml` 频率 |
+| 🟠 橙色子图 | AXI 时钟域，频率 = CPU / `clock_divider` |
+| 🟢 绿色子图 | DRAM 时钟域，频率由 `timing_preset` 的 tCK 推导 |
+| 🔴 虚线边框 | `TimedMemory`，非时钟组件，仅做异步适配 |
+| 实线箭头 | 数据/控制流 |
+| 粗箭头 `==>` | 异步时序路径（经 AXI 往返 DRAM） |
+| 点线 `-.->` | 同步直读路径（Cache 命中或取指） |
 
 数据路径与时序路径由 MainMemory 组合：
 
