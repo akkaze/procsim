@@ -66,6 +66,8 @@ def main():
                 print('end:\t' + soc.console_output())
             print_report(soc, config, log)
             print('Performance Trace: %s' % trace_file)
+            if args.plot_gif:
+                print('Performance GIF: %s' % args.plot_gif)
             soc.finalize()
     finally:
         if temp_dir is not None:
@@ -78,9 +80,10 @@ def _run(soc, args, trace_file):
     tracer = PerformanceTracer(soc)
     clock.register(tracer)
     plot = None
-    if args.plot:
+    if args.plot or args.plot_gif:
         from procsim.cli.live_plot import LivePlot
-        plot = LivePlot(soc, tracer)
+        plot = LivePlot(soc, tracer, gif_path=args.plot_gif,
+                        interactive=args.plot)
 
     try:
         while True:

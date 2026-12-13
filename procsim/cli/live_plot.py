@@ -31,9 +31,12 @@ class LivePlot:
         tracer: PerformanceTracer supplying per-cycle rows.
         window: Number of recent cycles shown in the time-series panels.
         redraw_interval: Redraw every this many cycles.
+        gif_path: If set, record frames and save an animated GIF here on close.
+        interactive: If True, show a live window; if False, only record.
     """
 
-    def __init__(self, soc, tracer, window=200, redraw_interval=25):
+    def __init__(self, soc, tracer, window=200, redraw_interval=25,
+                 gif_path=None, interactive=True):
         import matplotlib.pyplot as plt
 
         self.soc = soc
@@ -41,11 +44,19 @@ class LivePlot:
         self.plt = plt
         self.window = window
         self.redraw_interval = redraw_interval
+        self.gif_path = gif_path
+        self.interactive = interactive
+        self._frames = []
+        self._frame_every = 1
+        self._redraw_count = 0
+        self.max_frames = 100
+        self.frame_duration_ms = 90
         processor = soc.processor
         self.rob = processor.reorder_buffer
         self.width = processor.superscalar_width
 
-        plt.ion()
+        if interactive:
+            plt.ion()
         self.fig, axes = plt.subplots(2, 3, figsize=(16, 8))
         self.fig.canvas.manager.set_window_title('procsim live performance')
 
@@ -175,7 +186,34 @@ class LivePlot:
         self._redraw_bottlenecks()
         self.fig.tight_layout()
         self.fig.canvas.draw_idle()
-        self.plt.pause(0.001)
+        if self.gif_path:
+            self._redraw_count += 1
+            if self._redraw_count % self._frame_every == 0:
+                self._capture_frame()
+        if self.interactive:
+            self.plt.pause(0.001)
+
+    def _capture_frame(self):
+        """Grab the current canvas as a downscaled RGB frame for the GIF."""
+        import numpy as np
+        from PIL import Image
+
+        self.fig.canvas.draw()
+        buf = np.asarray(self.fig.canvas.buffer_rgba())
+        frame = Image.fromarray(buf).convert('RGB')
+        frame.thumbnail((900, 450))
+        self._frames.append(frame)
+        if len(self._frames) > self.max_frames:
+            # Keep the animation bounded by halving the capture rate.
+            self._frames = self._frames[::2]
+            self._frame_every *= 2
+
+    def _save_gif(self):
+        if not self._frames:
+            return
+        self._frames[0].save(self.gif_path, save_all=True,
+                             append_images=self._frames[1:],
+                             duration=self.frame_duration_ms, loop=0)
 
     def _redraw_bottlenecks(self):
         counts = self.soc.bottleneck.counts
@@ -200,7 +238,10 @@ class LivePlot:
         ax.set_xlim(0, 1)
 
     def close(self):
-        """Keep the final frame on screen after the program ends."""
+        """Save the GIF if requested and keep the final frame on screen."""
         self._redraw()
-        self.plt.ioff()
-        self.plt.show()
+        if self.gif_path:
+            self._save_gif()
+        if self.interactive:
+            self.plt.ioff()
+            self.plt.show()

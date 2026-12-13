@@ -90,6 +90,50 @@ class TestLivePlot(unittest.TestCase):
         plot = LivePlot(soc, tracer, window=10, redraw_interval=1)
         plot._redraw()  # no rows yet; must not raise
 
+    def test_gif_saved(self):
+        import os
+        import tempfile
+        from PIL import Image
+        soc = _FakeSoC()
+        tracer = _FakeTracer()
+        fd, path = tempfile.mkstemp(suffix='.gif')
+        os.close(fd)
+        try:
+            plot = LivePlot(soc, tracer, window=10, redraw_interval=1,
+                            gif_path=path, interactive=False)
+            for i in range(5):
+                soc.clock.n_ticks = i + 1
+                soc.processor.reorder_buffer.n_committed += 1
+                soc.bottleneck.counts['throughput'] += 1
+                tracer.rows.append(_row(i + 1))
+                plot.update()
+            plot.close()
+            image = Image.open(path)
+            self.assertEqual(image.format, 'GIF')
+            self.assertGreater(image.n_frames, 0)
+        finally:
+            os.unlink(path)
+
+    def test_gif_frame_cap(self):
+        import os
+        import tempfile
+        soc = _FakeSoC()
+        tracer = _FakeTracer()
+        fd, path = tempfile.mkstemp(suffix='.gif')
+        os.close(fd)
+        try:
+            plot = LivePlot(soc, tracer, window=10, redraw_interval=1,
+                            gif_path=path, interactive=False)
+            plot.max_frames = 2
+            for i in range(12):
+                soc.clock.n_ticks = i + 1
+                tracer.rows.append(_row(i + 1))
+                plot.update()
+            self.assertLessEqual(len(plot._frames), 3)
+            self.assertGreater(plot._frame_every, 1)
+        finally:
+            os.unlink(path)
+
 
 if __name__ == '__main__':
     unittest.main()

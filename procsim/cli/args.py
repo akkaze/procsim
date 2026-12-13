@@ -74,6 +74,14 @@ def get_args():
                              '(throughput, front-end supply, ROB occupancy, '
                              'branch accuracy, cache hit rate, bottlenecks)')
 
+    parser.add_argument('--plot-gif',
+                        metavar='PATH',
+                        dest='plot_gif',
+                        default=None,
+                        help='Record the dashboard and save it as an animated '
+                             'GIF at PATH (implies --plot sampling; works '
+                             'headless with MPLBACKEND=Agg)')
+
     parser.add_argument('--no-console-output',
                         action='store_false',
                         dest='console_output')

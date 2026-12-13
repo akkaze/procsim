@@ -157,6 +157,25 @@ python -m procsim programs/bubble_sort.S --plot
 
 无显示器环境（如 CI）可用 `MPLBACKEND=Agg` 运行；实时窗口需要交互式后端。
 
+### 保存为 GIF 动画：`--plot-gif`
+
+```bash
+python -m procsim programs/bubble_sort.S --plot-gif perf.gif --no-console-output
+```
+
+把仪表盘的演化过程录成 GIF，便于分享或事后回看。与 `--plot` 的区别：
+
+- `--plot`：弹窗实时显示（需交互后端）
+- `--plot-gif PATH`：只录制并保存 GIF，**不弹窗**（headless 友好，配合
+  `MPLBACKEND=Agg` 可在 CI 用）
+- 两者同给：弹窗 + 同时录制
+
+实现上每次重绘抓一帧、缩放到 900×450，帧数上限 100；超过上限时把帧
+列表抽稀一半并把抓取间隔翻倍，保证长仿真的 GIF 有界且均匀覆盖整个时间轴。
+每帧时长 90 ms。保存路径会在报告末尾以 `Performance GIF:` 打印。
+
+需要 Pillow（随 matplotlib 一起安装）。
+
 ## 性能跟踪文件（默认输出）
 
 **无论是否加 `--plot`，每次仿真都会把逐周期性能追踪写成 CSV**：
