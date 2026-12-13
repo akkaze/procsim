@@ -6,7 +6,9 @@ class Instruction(Subscriber):
     """Base class for all instructions.
 
     Attributes:
-        DELAY: Default instruction-execution delay.
+        DELAY: Fallback execution delay. The ROB overrides this at dispatch
+            time with ``PipelineTiming.instruction_delay(op)``, whose values
+            come from ``configs/default/cpu/pipeline.yaml``.
     """
 
     def __init__(self):

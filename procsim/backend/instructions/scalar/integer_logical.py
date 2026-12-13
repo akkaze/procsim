@@ -14,6 +14,7 @@ class IntegerLogical(Instruction):
 
     def __init__(self, tag, operation, operand_1, operand_2):
         super().__init__()
+        # Fallback; overridden by PipelineTiming.alu_latency from pipeline.yaml.
         self.DELAY = 2
         self.tag = tag
         self.operation = operation

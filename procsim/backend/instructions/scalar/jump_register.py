@@ -17,6 +17,7 @@ class JumpRegister(Branch):
 
     def __init__(self, tag, operand, imm):
         super().__init__()
+        # Fallback; overridden by PipelineTiming.jump_latency from pipeline.yaml.
         self.DELAY = 1
         self.tag = tag
         self.operand = operand

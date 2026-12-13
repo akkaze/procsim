@@ -17,6 +17,7 @@ class MemoryAccess(Instruction):
 
     def __init__(self, tag, base, uid=None, spec_exec=None, imm=0):
         super().__init__()
+        # Fallback; overridden by PipelineTiming.load_store_latency from pipeline.yaml.
         self.DELAY = 4
         self.tag = tag
         self.base = base

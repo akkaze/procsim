@@ -11,6 +11,7 @@ class VectorInteger(Instruction, Vector):
 
     def __init__(self, tag, operation, vector, operand, vl, vlmax=VLMAX):
         super().__init__()
+        # Fallback; overridden by PipelineTiming.vector_latency from pipeline.yaml.
         self.DELAY = 3
         self.tag = tag
         self.operation = operation

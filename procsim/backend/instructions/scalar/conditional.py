@@ -14,6 +14,7 @@ class Conditional(Branch):
 
     def __init__(self, tag, operation, operand_1, operand_2):
         super().__init__()
+        # Fallback; overridden by PipelineTiming.branch_latency from pipeline.yaml.
         self.DELAY = 2
         self.tag = tag
         self.operation = operation
