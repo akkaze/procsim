@@ -73,6 +73,43 @@ ROB 又把前端延迟进一步掩盖（只要 ROB 不空，后端就满负荷�
 执行单元流水化前，纯 ALU 循环只有 2.05 IPC——因为 4 个非流水单元 ×
 `alu_latency=2` 只能每 2 拍出一条。流水化后（见下）提升到 3.24。
 
+## 执行单元流水化模型
+
+`IntegerUnit`（以及继承它的 `FpUnit`、`VectorUnit`）是**流水化**执行单元：
+每拍可接收一条新指令，结果在 `DELAY` 拍后发布，稳态每拍产出一个结果。
+
+### 多条在飞指令如何表示
+
+单元内不是单个指令槽，而是维护列表 `current`，每个元素是
+`_PipelineEntry(instruction, remaining)`：
+
+- `remaining`：这条指令还要几拍才出结果，每拍 `trigger` 时递减；
+- 多条指令各自独立倒计时，因此列表里可同时存在处于不同阶段的指令。
+
+稳态时列表长度恰好等于 `DELAY`——延迟几拍就有几条在飞，等价于一条
+`DELAY` 级流水线，每拍进一条、出一条。`remaining` 大的是刚进入的级，
+`remaining = 0` 的是即将完成的最后一级。
+
+### `stage` 属性
+
+`_PipelineEntry.stage`（只读）显式给出指令当前所处的流水级：
+
+```text
+stage = DELAY - remaining        # 1 起编号
+入队:  remaining = DELAY - 1  -> 第 1 级
+完成:  remaining = 0          -> 第 DELAY 级
+```
+
+`feed` / `execute` 的 debug 日志都带 `stage` 字段，可直接读出指令所处
+流水级。例如 `DELAY=2` 时：
+
+```text
+cycle=82  integer_unit.feed     stage=1  tag=ROB0
+cycle=84  integer_unit.execute  stage=2  tag=ROB0
+```
+
+同一拍若有多条日志、其 `stage` 不同，即对应不同的在飞流水级。
+
 ## 调优杠杆
 
 按对稳态 IPC 的影响力排序：
