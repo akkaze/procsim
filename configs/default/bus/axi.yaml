@@ -1,4 +1,4 @@
-frequency_mhz: 1000.0
+clock_divider: 2
 protocol: AXI4
 address_width_bits: 64
 data_width_bits: 64

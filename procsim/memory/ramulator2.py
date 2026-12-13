@@ -70,14 +70,18 @@ class Ramulator2(Clocked):
         self.n_read_transactions = 0
         self.n_write_transactions = 0
 
-        actual_frequency_mhz = 1000.0 / self.simulation.tck_ns()
-        configured_frequency_mhz = config['frequency_mhz']
-        error = abs(actual_frequency_mhz - configured_frequency_mhz) / actual_frequency_mhz
-        if error > 0.01:
-            raise ValueError(
-                'ramulator2 frequency_mhz (%s) does not match timing preset (%s MHz)'
-                % (configured_frequency_mhz, actual_frequency_mhz)
-            )
+        # DRAM frequency is fully determined by the timing preset (tCK);
+        # frequency_mhz in the config is no longer required. If supplied, it
+        # is validated against the preset for safety.
+        self.frequency_mhz = 1000.0 / self.simulation.tck_ns()
+        configured_frequency_mhz = config.get('frequency_mhz')
+        if configured_frequency_mhz is not None:
+            error = abs(self.frequency_mhz - configured_frequency_mhz) / self.frequency_mhz
+            if error > 0.01:
+                raise ValueError(
+                    'ramulator2 frequency_mhz (%s) does not match timing preset (%s MHz)'
+                    % (configured_frequency_mhz, self.frequency_mhz)
+                )
 
     def send(self, uid, address, is_write, size_bytes):
         if uid not in self.bursts:

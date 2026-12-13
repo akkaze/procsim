@@ -11,11 +11,11 @@ Instructions and data are loaded into a single byte-addressed main memory;
 
 ```sh
 make programs
-python3.12 -m procsim programs/fib.elf
+python -m procsim programs/fib.elf
 # or assemble and run the .S directly; the temporary ELF is deleted afterwards
-python3.12 -m procsim programs/fib.S
+python -m procsim programs/fib.S
 # restrict the ISA for one run; FP instructions are then rejected as illegal
-python3.12 -m procsim programs/fp_arithmetic.S --isa rv32im
+python -m procsim programs/fp_arithmetic.S --isa rv32im
 ```
 
 Each run also writes the decoded instruction listing to `<elf>.disasm`; when
@@ -26,7 +26,7 @@ the examples with the pure-Python `pyrvasm` assembler:
 ```sh
 make programs
 # or assemble one file directly
-python3.12 -m rv_asm programs/fib.S -o programs/fib.elf
+python -m rv_asm programs/fib.S -o programs/fib.elf
 ```
 
 The assembler supports labels, `.text`/`.data`, `.word`, `.align`, absolute
@@ -131,7 +131,7 @@ logs on stderr. Without this flag, debug events are filtered and normal console
 and statistics output is unchanged.
 
 ```sh
-python3.12 -m procsim programs/fib.elf --no-console-output --debug
+python -m procsim programs/fib.elf --no-console-output --debug
 ```
 
 Events include CPU cycle and clock-edge time, plus component-specific fields such
@@ -190,7 +190,7 @@ saturates and sets NV for NaN and out-of-range values.
 See `programs/fp_arithmetic.S` for a complete example.
 
 ```sh
-python3.12 -m procsim programs/fp_arithmetic.S
+python -m procsim programs/fp_arithmetic.S
 ```
 
 ## Vector extension
@@ -215,5 +215,5 @@ LSQ and L1D path. See `programs/vector_add.S` for a
 complete example.
 
 ```sh
-python3.12 -m procsim programs/vector_add.S
+python -m procsim programs/vector_add.S
 ```

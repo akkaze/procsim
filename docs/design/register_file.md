@@ -16,17 +16,18 @@ VLEN=128 对应的 4 个 32-bit lane；`FpRegisterFile` 使用 `Register` 保存
 
 ```yaml
 # register_file.yaml / vector_register_file.yaml
-frequency_mhz: 2000.0
 n_banks: 4
 read_ports: 2
 write_ports: 1
 
 # fp_register_file.yaml
-frequency_mhz: 2000.0
 n_banks: 4
 read_ports: 3
 write_ports: 1
 ```
+
+三份配置均省略 `frequency_mhz`，默认继承 CPU 时钟（`cpu.yaml`）。
+如需异频，可在对应 YAML 中显式设置 `frequency_mhz` 覆盖。
 
 三份配置使用 4 Bank 和 1 个写端口，但配置和仲裁互不影响。FP 文件每 Bank
 提供 3 个读端口，因为一条 FMA 最多同时读取三个 f 源操作数。GPR/VRF/FPF

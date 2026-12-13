@@ -1,4 +1,3 @@
-frequency_mhz: 2000.0
 decode_depth: 1
 alu_latency: 2
 branch_latency: 2

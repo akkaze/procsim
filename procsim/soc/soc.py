@@ -22,9 +22,12 @@ class SoC:
         self.main_memory.connect(self.axi)
         self.memory = TimedMemory(self.main_memory, self.axi, self.clock)
 
-        # AXI 先于 MainMemory 注册，使 DRAM 响应从后续 AXI 时钟沿开始处理。
-        self.clock.register(self.axi, config['axi']['frequency_mhz'])
-        self.clock.register(self.main_memory, config['dram']['frequency_mhz'])
+        # AXI runs at CPU / clock_divider; DRAM frequency derives from its
+        # timing preset rather than a separately configured value.
+        cpu_freq = config['cpu']['frequency_mhz']
+        axi_freq = cpu_freq / config['axi']['clock_divider']
+        self.clock.register(self.axi, axi_freq)
+        self.clock.register(self.main_memory, self.main_memory.frequency_mhz)
 
         self.processor = Processor(program, config, self.clock,
                                    backing=self.main_memory,

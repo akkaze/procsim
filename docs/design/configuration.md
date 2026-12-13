@@ -26,30 +26,45 @@ configs/default/
 
 配置文件按功能命名，而不是按实现库命名。例如 DRAM 配置使用 `dram.yaml`，Ramulator2 只是当前实现。
 
-`procsim.config.load_config()` 依次读取 `cpu`、`bus`、`mem` 目录中的所有 YAML 文件，以文件主干名作为组件键。所有 `frequency_mhz` 必须是正数。
+`procsim.config.load_config()` 依次读取 `cpu`、`bus`、`mem` 目录中的所有 YAML 文件，以文件主干名作为组件键。所有 `frequency_mhz` 和 `clock_divider` 必须是正数。
 
 可通过以下参数选择另一套配置：
 
 ```sh
-python3.12 -m procsim programs/fib.elf --config configs/default
+python -m procsim programs/fib.elf --config configs/default
 ```
 
 新配置集必须具有相同的 `cpu`、`bus`、`mem` 目录结构。
+
+### 时钟配置原则
+
+CPU 频率是全局唯一的绝对参考，其余时钟域通过比例关系派生：
+
+| 域 | 配置方式 | 默认值 | 说明 |
+|---|---|---:|---|
+| CPU | `cpu.yaml` 的 `frequency_mhz` | 2000 MHz | 唯一绝对频率，所有 CPU 子组件默认继承 |
+| CPU 子组件 | 省略 `frequency_mhz` 即继承 CPU 频率 | 2000 MHz | L1I/L1D/Fetch/Decode/RS/ROB/LSQ/RegisterFile/执行单元 |
+| AXI | `axi.yaml` 的 `clock_divider` | 2 | `axi_freq = cpu_freq / clock_divider`，默认 CPU:AXI = 2:1 |
+| DRAM | `dram.yaml` 的 `timing_preset` | DDR4_2400R | 频率由器件时序表（tCK）推导，无需也不能单独配置 |
+
+CPU 子组件若需异频运行，可在其 YAML 中显式设置 `frequency_mhz` 覆盖。
 
 ### 默认频率
 
 | 组件 | 默认频率 | 说明 |
 |---|---:|---|
 | CPU 顶层 | 2000 MHz | CPU cycle 与 IPC 的基准 |
-| L1I/L1D | 2000 MHz | 默认与 CPU 同频，可分别覆盖 |
-| Fetch/Decode/RS/ROB/LSQ | 2000 MHz | 默认与 CPU 同频，可分别覆盖 |
-| RegisterFile | 2000 MHz | 定义端口释放和仲裁周期 |
-| IntegerUnit/BranchUnit/VectorUnit/FPUnit | 2000 MHz | 每个执行单元使用对应组件频率 |
-| AXI4 | 1000 MHz | CPU:AXI 默认时钟比为 2:1 |
-| DDR4 | 1200.48 MHz | 对应约 833 ps 的 DRAM 时钟周期 |
+| L1I/L1D | 2000 MHz | 与 CPU 同频（继承） |
+| Fetch/Decode/RS/ROB/LSQ | 2000 MHz | 与 CPU 同频（继承） |
+| RegisterFile | 2000 MHz | 与 CPU 同频（继承） |
+| IntegerUnit/BranchUnit/VectorUnit/FPUnit | 2000 MHz | 与 CPU 同频（继承） |
+| AXI4 | 1000 MHz | `cpu_freq / clock_divider(2)` |
+| DDR4 | 1200.48 MHz | 由 `DDR4_2400R` 时序预设的 tCK 推导 |
 | DDR4 数据速率 | 2400 MT/s | 由 `DDR4_2400R` 时序预设决定 |
 
-Ramulator2 返回实际 `tCK`。初始化时将其换算为频率并与 `dram.yaml` 比较，误差超过 1% 会终止模拟，避免配置频率与器件时序表不一致。
+Ramulator2 返回实际 `tCK`，初始化时换算为频率并存入
+`MainMemory.frequency_mhz`。若配置中提供了 `frequency_mhz`（已不推荐），
+误差超过 1% 会终止模拟。
 
 ### CPU 参数
 

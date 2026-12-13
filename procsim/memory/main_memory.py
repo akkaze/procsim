@@ -62,6 +62,11 @@ class MainMemory(Clocked):
         return self.ramulator.n_write_transactions
 
     @property
+    def frequency_mhz(self):
+        """DRAM clock frequency derived from the timing preset (MHz)."""
+        return self.ramulator.frequency_mhz
+
+    @property
     def transaction_bytes(self):
         return self.ramulator.transaction_bytes
 

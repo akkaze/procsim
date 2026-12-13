@@ -80,8 +80,11 @@ def print_report(soc, config, log):
     print('FP Register File Bank Conflicts: %d'
           % fp_register_file.n_conflicts)
     print('CPU Frequency: %.2f MHz' % cpu_config['frequency_mhz'])
-    print('AXI Frequency: %.2f MHz' % config['axi']['frequency_mhz'])
-    print('DRAM Frequency: %.2f MHz' % config['dram']['frequency_mhz'])
+    axi_freq = cpu_config['frequency_mhz'] / config['axi']['clock_divider']
+    print('AXI Frequency: %.2f MHz (CPU / %g)'
+          % (axi_freq, config['axi']['clock_divider']))
+    print('DRAM Frequency: %.2f MHz (from %s)'
+          % (main_memory.frequency_mhz, config['dram']['timing_preset']))
     print('L1I Accesses: %d' % l1i.n_accesses)
     print('L1I Hits: %d' % l1i.n_hits)
     print('L1I Misses: %d' % l1i.n_misses)

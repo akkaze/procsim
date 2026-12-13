@@ -155,36 +155,38 @@ class Processor:
         for fp_unit in self.fp_units:
             self.reservation_station.register(fp_unit)
 
-        self.clock.register(self.l1i, config['l1i']['frequency_mhz'])
-        self.clock.register(self.l1d, config['l1d']['frequency_mhz'])
+        # CPU-local components inherit the CPU clock when their config omits
+        # frequency_mhz; Clock.register treats None as the CPU frequency.
+        self.clock.register(self.l1i, config['l1i'].get('frequency_mhz'))
+        self.clock.register(self.l1d, config['l1d'].get('frequency_mhz'))
         for branch_unit in self.branch_units:
-            self.clock.register(branch_unit, config['branch_unit']['frequency_mhz'])
+            self.clock.register(branch_unit,
+                                config['branch_unit'].get('frequency_mhz'))
         for integer_unit in self.integer_units:
-            self.clock.register(integer_unit, config['integer_unit']['frequency_mhz'])
+            self.clock.register(integer_unit,
+                                config['integer_unit'].get('frequency_mhz'))
         for vector_unit in self.vector_units:
             self.clock.register(
-                vector_unit,
-                config.get('vector_unit', {}).get(
-                    'frequency_mhz', config['cpu']['frequency_mhz']))
+                vector_unit, config['vector_unit'].get('frequency_mhz'))
         for fp_unit in self.fp_units:
             self.clock.register(
-                fp_unit,
-                config.get('fp_unit', {}).get(
-                    'frequency_mhz', config['cpu']['frequency_mhz']))
+                fp_unit, config['fp_unit'].get('frequency_mhz'))
         self.clock.register(self.reservation_station,
-                            config['reservation_station']['frequency_mhz'])
+                            config['reservation_station'].get('frequency_mhz'))
         self.clock.register(self.load_store_queue,
-                            config['load_store_queue']['frequency_mhz'])
-        self.clock.register(self.register_file, config['register_file']['frequency_mhz'])
+                            config['load_store_queue'].get('frequency_mhz'))
+        self.clock.register(self.register_file,
+                            config['register_file'].get('frequency_mhz'))
         self.clock.register(
             self.vector_register_file,
-            config['vector_register_file']['frequency_mhz'])
+            config['vector_register_file'].get('frequency_mhz'))
         self.clock.register(
             self.fp_register_file,
-            config['fp_register_file']['frequency_mhz'])
-        self.clock.register(self.reorder_buffer, config['reorder_buffer']['frequency_mhz'])
-        self.clock.register(self.decode, config['decode']['frequency_mhz'])
-        self.clock.register(self.fetch, config['fetch']['frequency_mhz'])
+            config['fp_register_file'].get('frequency_mhz'))
+        self.clock.register(self.reorder_buffer,
+                            config['reorder_buffer'].get('frequency_mhz'))
+        self.clock.register(self.decode, config['decode'].get('frequency_mhz'))
+        self.clock.register(self.fetch, config['fetch'].get('frequency_mhz'))
 
         self.reorder_buffer.set_pipeline_flush_root(self.fetch)
 
