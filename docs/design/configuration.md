@@ -96,7 +96,7 @@ Ramulator2 返回实际 `tCK`，初始化时换算为频率并存入
 
 | 字段 | 默认 | 含义 |
 |---|---:|---|
-| `pipeline_depth` | 1 | 流水线级数：不同指令可同时占用不同级，增加级数只加延迟 |
+| `pipeline_depth` | 1 | 前端流水线级数（含 Decode，**不含后端执行**）：增加级数只加延迟，不降稳态吞吐 |
 | `stage_latency` | 1 | 每级延迟（周期）：级每 N 拍推进一次，吞吐 = `width / N` |
 | `alu_latency` | 2 | 标量 ALU、LUI/AUIPC 等 |
 | `branch_latency` | 2 | 条件分支 |
@@ -161,6 +161,14 @@ ALU 指令的最小寿命约为
 各阶段值。`pipeline_depth` 统计包含 Decode 在内的前端流水级数：处理器在
 Fetch 与 Decode 之间插入 `pipeline_depth - 1` 级流水寄存器，Decode 固定 1 级；
 IF/EX/MEM/WB 仍由缓存延迟、执行延迟和提交宽度建模。
+
+**`pipeline_depth` 不是性能杠杆。** 它只影响前端填充延迟与分支/JALR 恢复
+（flush 后需重新填充 `pipeline_depth × stage_latency` 拍），对稳态 IPC 几乎无影响：
+实测 `pipeline_depth` 从 1 调到 5，长程序 IPC 变化 <1%，短程序因启动占比略降。
+它与后端执行单元是否流水化是正交的两个维度——`pipeline_depth` 决定指令**到达后端
+的延迟**，而 `alu_latency`/`fp_latency` 等执行延迟配合执行单元的流水化模型决定
+后端**每拍能消化多少指令**。要提升稳态 IPC，应调整 ROB/RS 容量、MSHR 或执行单元，
+而非加深前端级数。
 
 多 Bank RegisterFile 的专用配置和仲裁语义见 [register_file.md](register_file.md)。
 
