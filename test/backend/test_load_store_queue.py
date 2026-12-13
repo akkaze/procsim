@@ -203,6 +203,60 @@ class TestLoadStoreQueue(unittest.TestCase):
         self.assertIsNone(memory.pending)
         self.assertEqual(self.bus.log, [])
 
+    def test_load_forwards_from_unexecuted_store(self):
+        """A Load reads a speculative Store's operand without waiting."""
+        lsq = LoadStoreQueue(self.memory, self.bus, capacity=4)
+        self.memory.write(0, 0x11111111, 4)
+        store = Store('ROB0', 0, 0x22334455, uid=0, spec_exec=True)
+        load = Load('ROB1', 0, uid=1, spec_exec=True)
+        store.DELAY = 1
+        load.DELAY = 1
+        lsq.feed(store)
+        lsq.feed(load)
+
+        lsq.tick()
+        lsq.tick()
+
+        self.assertEqual(self.bus.log, [Result('ROB1', 0x22334455)])
+        self.assertEqual(lsq.n_forwarded_loads, 1)
+        self.assertEqual(self.memory.read(0, 4), 0x11111111,
+                         'The speculative Store must not reach memory')
+        self.assertEqual(lsq.completed_speculative_loads, {})
+        self.assertEqual(lsq.spec_exec, {0: True})
+
+    def test_forwarded_load_sign_extends_youngest_store(self):
+        """Forwarding uses the youngest covering Store and sign-extends."""
+        lsq = LoadStoreQueue(self.memory, self.bus, capacity=4)
+        self.memory.write(0, 0, 4)
+        older = Store('ROB0', 0, 0x11, uid=0, spec_exec=True, size=1)
+        younger = Store('ROB1', 0, 0x80, uid=1, spec_exec=True, size=1)
+        load = Load('ROB2', 0, uid=2, spec_exec=True, size=1, signed=True)
+        for instruction in (older, younger, load):
+            instruction.DELAY = 1
+            lsq.feed(instruction)
+
+        lsq.tick()
+        lsq.tick()
+
+        self.assertEqual(self.bus.log, [Result('ROB2', 0xffffff80)])
+
+    def test_forwarding_disabled_falls_back_to_memory(self):
+        lsq = LoadStoreQueue(self.memory, self.bus, capacity=4,
+                             data_forwarding=False)
+        self.memory.write(0, 0x11111111, 4)
+        store = Store('ROB0', 0, 0x22334455, uid=0, spec_exec=True)
+        load = Load('ROB1', 0, uid=1, spec_exec=True)
+        store.DELAY = 1
+        load.DELAY = 1
+        lsq.feed(store)
+        lsq.feed(load)
+
+        lsq.tick()
+        lsq.tick()
+
+        self.assertEqual(self.bus.log, [Result('ROB1', 0x11111111)])
+        self.assertEqual(lsq.n_forwarded_loads, 0)
+
     def generate_load(self, capacity):
         return Load('ROB%d' % random.randint(0, capacity - 1),
                     random.randint(0, 124),

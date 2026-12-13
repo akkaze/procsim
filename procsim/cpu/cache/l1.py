@@ -82,7 +82,7 @@ class L1Cache(Clocked):
         next = (self._load_word(word_address + WORD_BYTES) & ~high_mask) | (high & high_mask)
         self._store_word(word_address + WORD_BYTES, next)
 
-    def request(self, instruction):
+    def request(self, instruction, counted=True):
         if instruction.uid in self.accesses:
             self.log.debug('cache.request_blocked', uid=instruction.uid,
                            address=instruction.address)
@@ -92,14 +92,15 @@ class L1Cache(Clocked):
         if not 0 <= instruction.address < len(self.backing):
             raise IndexError('cache address %r out of range' % instruction.address)
 
-        access = CacheAccess(instruction, self.access_latency)
+        access = CacheAccess(instruction, self.access_latency, counted)
         self.accesses[access.uid] = access
         self.issue_cycles[access.uid] = self.clock.n_ticks
-        self.n_accesses += 1
-        if access.is_write:
-            self.n_stores += 1
-        else:
-            self.n_loads += 1
+        if counted:
+            self.n_accesses += 1
+            if access.is_write:
+                self.n_stores += 1
+            else:
+                self.n_loads += 1
         self.log.debug('cache.request',
                        uid=access.uid,
                        address=access.address,
@@ -109,12 +110,29 @@ class L1Cache(Clocked):
             self._lookup(access)
         return True
 
+    def prefetch(self, address):
+        """Warm a line without counting it as a demand access.
+
+        Returns the request to poll with :meth:`complete`, or None if the
+        cache cannot accept it yet.
+        """
+        if not 0 <= address < len(self.backing):
+            return None
+        request = CacheRequest(RequestId(self.name, address, 'prefetch'),
+                               address)
+        if not self.request(request, counted=False):
+            return None
+        return request
+
     def complete(self, instruction):
         access = self.accesses.get(instruction.uid)
         if access is None or access.stage != 'ready':
             return False
-        self.total_latency_cpu_cycles += (
-            self.clock.n_ticks - self.issue_cycles.pop(access.uid))
+        if access.counted:
+            self.total_latency_cpu_cycles += (
+                self.clock.n_ticks - self.issue_cycles.pop(access.uid))
+        else:
+            self.issue_cycles.pop(access.uid, None)
         del self.accesses[access.uid]
         self.log.debug('cache.complete', uid=access.uid, address=access.address)
         return True
@@ -140,7 +158,8 @@ class L1Cache(Clocked):
 
     @property
     def average_latency_cpu_cycles(self):
-        outstanding = len(self.issue_cycles)
+        outstanding = sum(1 for uid in self.issue_cycles
+                          if self.accesses[uid].counted)
         count = self.n_accesses - outstanding
         return self.total_latency_cpu_cycles / count if count else 0.0
 
@@ -169,12 +188,14 @@ class L1Cache(Clocked):
         entry = self.cache.lookup(access.address)
         if entry.line is not None:
             self.cache.touch(entry.line)
-            self.n_hits += 1
+            if access.counted:
+                self.n_hits += 1
             access.stage = 'ready'
             self.log.debug('cache.hit', uid=access.uid, address=access.address)
             return
 
-        self.n_misses += 1
+        if access.counted:
+            self.n_misses += 1
         access.line_address = self.cache.line_address(access.address)
         access.stage = 'miss_wait'
         self.log.debug('cache.miss', uid=access.uid, address=access.address,

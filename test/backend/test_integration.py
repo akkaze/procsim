@@ -106,7 +106,10 @@ value:
             memory, assembled.entry, 0x7ffffff0,
             [(assembled.text_base,
               assembled.text_base + len(assembled.text))])
-        soc = SoC(program, load_config(None))
+        config = load_config(None)
+        # Exercise the replay path rather than store-to-load forwarding.
+        config['load_store_queue']['data_forwarding'] = False
+        soc = SoC(program, config)
         try:
             completed = False
             for _ in range(1000):
@@ -120,5 +123,42 @@ value:
             self.assertEqual(memory.read(assembled.data_base, 4), 42)
             self.assertEqual(
                 soc.processor.reorder_buffer.n_memory_order_violations, 1)
+        finally:
+            soc.finalize()
+
+    def test_bottleneck_profiler_samples_every_cycle(self):
+        source = '''
+    .section .text
+    .globl _start
+_start:
+    li t0, 3
+    li t1, 0
+loop:
+    addi t1, t1, 1
+    blt t1, t0, loop
+    mv a0, t1
+    ebreak
+'''
+        assembled = assemble_source(source)
+        memory = SparseMemory()
+        memory.write(assembled.text_base,
+                     int.from_bytes(assembled.text, 'little'),
+                     len(assembled.text))
+        program = ElfProgram(
+            memory, assembled.entry, 0x7ffffff0,
+            [(assembled.text_base,
+              assembled.text_base + len(assembled.text))])
+        soc = SoC(program, load_config(None))
+        try:
+            for _ in range(1000):
+                try:
+                    soc.tick()
+                except EndOfProgram:
+                    break
+            profiler = soc.bottleneck
+            self.assertGreater(profiler.total, 0)
+            self.assertLessEqual(profiler.total, soc.clock.n_ticks)
+            self.assertEqual(profiler.total, sum(profiler.counts.values()))
+            self.assertTrue(profiler.summary())
         finally:
             soc.finalize()

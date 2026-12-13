@@ -164,6 +164,65 @@ IF/EX/MEM/WB 仍由缓存延迟、执行延迟和提交宽度建模。
 
 多 Bank RegisterFile 的专用配置和仲裁语义见 [register_file.md](register_file.md)。
 
+### 分支预测器
+
+`cpu.yaml` 的 `branch_predictor` 选择预测算法：
+
+| 字段 | 默认 | 含义 |
+|---|---:|---|
+| `type` | `bht` | `bht` 为 PC 取模索引的双模态计数器表；`gshare` 为 PC 与全局历史异或索引 |
+| `n_entries` | 256 | 计数器表项数 |
+| `n_prediction_bits` | 2 | 每个饱和计数器的位数 |
+| `history_bits` | 8 | `gshare` 全局历史寄存器宽度 |
+
+命令行 `--branch-history-table`、`--always-taken`、`--never-taken` 和
+`--back-taken-forward-not` 优先于配置，且只能选择 BHT/静态预测器。
+
+### 取指与访存优化开关
+
+以下开关均为默认开启，可独立关闭以复现基线性能：
+
+| 配置 | 默认 | 作用 |
+|---|---:|---|
+| `l1i.yaml` 的 `line_size_bytes` | 64 | 指令行大小：一行 16 条指令，减少冷启动行填充次数 |
+| `fetch.yaml` 的 `outstanding_requests` | 4 | 同时在途的 L1I 取指请求数：多个 MSHR 请求可重叠，冷 miss 不再逐条串行 |
+| `fetch.yaml` 的 `prefetch_next_line` | `true` | 取到新行时预取下一行，顺序代码跨行时直接命中 |
+| `load_store_queue.yaml` 的 `data_forwarding` | `true` | 冒险的 Store 把源操作数直接转发给更年轻的 Load，无需等待 Store 提交或访问内存 |
+| `cpu.yaml` 的 `bottleneck_analysis` | `true` | 每周期采样主导停顿原因，并在报告末尾输出瓶颈直方图 |
+
+关闭示例（复现未优化基线）：
+
+```yaml
+# fetch.yaml
+outstanding_requests: 1
+prefetch_next_line: false
+```
+
+```yaml
+# l1i.yaml
+line_size_bytes: 32
+```
+
+### 瓶颈分析
+
+`BottleneckProfiler` 在 CPU 时钟上最后注册，每周期读取 ROB、Fetch 和 LSQ
+的停顿信号，把该周期归因到一个主导原因：
+
+| 原因 | 含义 |
+|---|---|
+| `Branch mispredict flush` | 该周期发生了分支误预测冲刷 |
+| `Instruction fetch (L1I miss/bandwidth)` | 取指单元在等待 L1I 请求完成 |
+| `Front end full (decode/ROB back-pressure)` | Decode 或 ROB 满导致取指停顿 |
+| `Backend execution latency (operands/precision)` | ROB 头指令未执行完（等待操作数或执行单元） |
+| `In-order commit waiting (speculative/control head)` | ROB 头已执行完但在等待控制指令解析或投机位清除 |
+| `Memory-order replay` | 访存顺序违例回放 |
+| `Pipeline fill/drain and other` | 流水线填充/排空 |
+| `Committed at capacity (not a stall)` | 该周期按宽度提交，不是停顿 |
+
+报告同时输出取指/提交指令数与投机倍数、误预测冲刷次数、访存回放次数和
+Store-to-Load 转发次数。
+
+
 ## 多时钟调度
 
 ### 时间单位

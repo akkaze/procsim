@@ -134,3 +134,24 @@ def print_report(soc, config, log):
     print('AXI Bursts: %d' % axi.n_bursts)
     print('AXI Burst Beats: %d' % axi.n_burst_beats)
     print('AXI Average Burst Length: %.2f' % axi.average_burst_length)
+    print_bottleneck_analysis(soc)
+
+
+def print_bottleneck_analysis(soc):
+    """Print the per-cycle stall histogram collected by the profiler."""
+    profiler = getattr(soc, 'bottleneck', None)
+    if profiler is None or not profiler.enabled or not profiler.total:
+        return
+    rob = soc.processor.reorder_buffer
+    fetch = soc.processor.fetch
+    load_store_queue = soc.processor.load_store_queue
+    print('Bottleneck Analysis (cycles sampled: %d):' % profiler.total)
+    for label, cycles, fraction in profiler.summary():
+        print('  %-52s %6d (%5.1f%%)' % (label, cycles, 100 * fraction))
+    print('  Fetched/Committed Instructions: %d/%d (%.2fx speculative work)'
+          % (fetch.n_instructions_fetched, rob.n_committed,
+             fetch.n_instructions_fetched / max(1, rob.n_committed)))
+    print('  Branch Mispredict Flushes: %d' % rob.n_flushes)
+    print('  Memory-Order Replays: %d' % rob.n_memory_order_violations)
+    print('  Store-to-Load Forwarded Loads: %d'
+          % load_store_queue.n_forwarded_loads)

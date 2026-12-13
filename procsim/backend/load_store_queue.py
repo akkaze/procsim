@@ -1,6 +1,7 @@
 from copy import copy
 
 from procsim.backend.instructions.memory.memory_access import MemoryAccess
+from procsim.backend.instructions.memory.load import Load
 from procsim.backend.instructions.memory.store import Store
 from procsim.backend.instructions.vector.load import VectorLoad
 from procsim.backend.instructions.vector.store import VectorStore
@@ -8,6 +9,7 @@ from procsim.backend.result import Result
 from procsim.backend.subscriber import Subscriber
 from procsim.core.logging import get_logger
 from procsim.core.pipeline_stage import PipelineStage
+from procsim.isa.scalar import UINT32_MASK
 
 log = get_logger('load_store_queue')
 
@@ -40,6 +42,8 @@ class LoadStoreQueue(PipelineStage, Subscriber):
         self.cancelled_memory = []
         self.violation_uid = None
         self.memory_order_violation_handler = None
+        self.n_forwarded_loads = 0
+        self.stall_reason = None
 
     def feed(self, instruction):
         """Insert a MemoryAccess Instruction into the LoadStoreQueue.
@@ -90,6 +94,7 @@ class LoadStoreQueue(PipelineStage, Subscriber):
         n_op = 0
         next_idx = 0
         unk_addr = set()
+        self.stall_reason = None
 
         while len(self.current_queue) > next_idx and n_op < self.width:
             n_op += 1
@@ -98,12 +103,13 @@ class LoadStoreQueue(PipelineStage, Subscriber):
             speculative = self.spec_exec[entry.uid]
             if ((speculative and entry.is_write)
                     or not entry.can_dispatch()):
+                reason = ('speculative_store'
+                          if speculative and entry.is_write else 'operands')
+                self.stall_reason = reason
                 log.debug('load_store_queue.wait',
                           tag=entry.tag,
                           uid=entry.uid,
-                          reason=('speculative_store'
-                                  if speculative and entry.is_write
-                                  else 'operands'),
+                          reason=reason,
                           address=entry.address)
                 if entry.is_write and not speculative:
                     # A non-speculative store with an unresolved address blocks
@@ -134,13 +140,29 @@ class LoadStoreQueue(PipelineStage, Subscriber):
                         self.memory_order_violation_handler(violation_uid)
                     return
 
-            if not entry.is_write and speculative:
-                self.speculative_load_execution.add(entry.uid)
-
             entry.DELAY = max(0, entry.DELAY - 1)
             if entry.DELAY > 0 and not entry.forwarded:
                 next_idx += 1
                 continue
+
+            if (not entry.is_write and not entry.forwarded
+                    and self.data_forwarding and isinstance(entry, Load)):
+                forwarded = self._forward_value(next_idx, entry)
+                if forwarded is not None:
+                    self.n_forwarded_loads += 1
+                    log.debug('load_store_queue.forward_from_store',
+                              tag=entry.tag,
+                              uid=entry.uid,
+                              address=entry.address,
+                              value=forwarded)
+                    self.broadcast_bus.publish(Result(entry.tag, forwarded))
+                    del self.spec_exec[entry.uid]
+                    del self.current_queue[next_idx]
+                    del self.future_queue[next_idx]
+                    continue
+
+            if not entry.is_write and speculative:
+                self.speculative_load_execution.add(entry.uid)
 
             if self.memory.is_timed and not entry.forwarded:
                 if not entry.memory_pending:
@@ -208,6 +230,38 @@ class LoadStoreQueue(PipelineStage, Subscriber):
 
     def _overlaps_unknown(self, entry, unknown):
         return bool(self._access_addresses(entry) & unknown)
+
+    def _forward_value(self, index, load):
+        """Return the load value from older Stores, or None if not covered.
+
+        Stores that have not executed yet still hold their source operand, so
+        a younger Load can read the value without waiting for the Store to
+        commit or touch memory. Only complete byte coverage is forwarded;
+        partial coverage falls back to the normal load path.
+        """
+        value = 0
+        for offset in range(load.size):
+            address = (load.address + offset) & UINT32_MASK
+            store = self._covering_store(index, address)
+            if store is None:
+                return None
+            shift = 8 * ((address - store.address) & UINT32_MASK)
+            value |= ((store.value >> shift) & 0xff) << (8 * offset)
+        if load.signed and load.size < 4:
+            sign = 1 << (8 * load.size - 1)
+            value = (value ^ sign) - sign
+        return value & UINT32_MASK
+
+    def _covering_store(self, index, address):
+        """Return the youngest older Store whose bytes include address."""
+        for entry in reversed(self.current_queue[:index]):
+            if (isinstance(entry, Store) and entry.address is not None
+                    and entry.address <= address
+                    < entry.address + entry.size):
+                # The youngest covering Store wins even when its value is
+                # still unresolved; forwarding an older value would be wrong.
+                return entry if isinstance(entry.value, int) else None
+        return None
 
     def _find_memory_order_violation(self, store):
         store_addresses = self._access_addresses(store)

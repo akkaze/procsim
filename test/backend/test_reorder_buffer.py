@@ -279,7 +279,8 @@ class TestReorderBuffer(unittest.TestCase):
     def test_memory_order_replay_preserves_older_entries(self):
         root = FlushableLog()
         rs = ReservationStation(capacity=8)
-        lsq = LoadStoreQueue(self.memory, self.bus, capacity=8)
+        lsq = LoadStoreQueue(self.memory, self.bus, capacity=8,
+                             data_forwarding=False)
         rob = ReorderBuffer(self.rf, rs, lsq, capacity=8, timing=self.timing)
         rob.set_pipeline_flush_root(root)
         self.rf['x2'] = 0

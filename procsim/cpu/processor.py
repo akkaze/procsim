@@ -7,6 +7,7 @@ from procsim.backend.reorder_buffer import ReorderBuffer
 from procsim.backend.reservation_station import ReservationStation
 from procsim.backend.vector_unit import VectorUnit
 from procsim.branch.dynamic.branch_history_table import BranchHistoryTable
+from procsim.branch.dynamic.gshare import GShare
 from procsim.branch.static.always_taken import AlwaysTaken
 from procsim.branch.static.back_taken_forward_not import BackTakenForwardNot
 from procsim.branch.static.never_taken import NeverTaken
@@ -154,7 +155,11 @@ class Processor:
                            self.branch_predictor,
                            width=self._width('fetch'),
                            instruction_cache=self.l1i,
-                           isa=self.isa)
+                           isa=self.isa,
+                           outstanding_requests=config['fetch'].get(
+                               'outstanding_requests', 1),
+                           prefetch_next_line=config['fetch'].get(
+                               'prefetch_next_line', False))
 
         # Add additional connections.
         self.broadcast_bus.subscribe(self.reservation_station)
@@ -244,9 +249,18 @@ class Processor:
         if self.options.back_taken_forward_not:
             return BackTakenForwardNot()
         history_table = self.options.branch_history_table
-        if history_table is None:
-            predictor_config = self.config['cpu']['branch_predictor']
-            history_table = [predictor_config['n_entries'],
-                             predictor_config['n_prediction_bits']]
-        return BranchHistoryTable(n_entries=history_table[0],
-                                  n_prediction_bits=history_table[1])
+        if history_table is not None:
+            return BranchHistoryTable(n_entries=history_table[0],
+                                      n_prediction_bits=history_table[1])
+        predictor_config = self.config['cpu']['branch_predictor']
+        predictor_type = predictor_config.get('type', 'bht')
+        if predictor_type == 'gshare':
+            return GShare(
+                n_entries=predictor_config['n_entries'],
+                n_prediction_bits=predictor_config['n_prediction_bits'],
+                history_bits=predictor_config.get('history_bits', 8))
+        if predictor_type == 'bht':
+            return BranchHistoryTable(
+                n_entries=predictor_config['n_entries'],
+                n_prediction_bits=predictor_config['n_prediction_bits'])
+        raise ValueError('unknown branch predictor type %r' % predictor_type)

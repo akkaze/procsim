@@ -77,7 +77,9 @@ class ReorderBuffer(PipelineStage, Subscriber):
         self.n_committed = 0
         self.n_branch_correct = 0
         self.n_branch_incorrect = 0
+        self.n_flushes = 0
         self.n_memory_order_violations = 0
+        self.commit_block_reason = None
         self.memory_order_violation_uid = None
         self.load_store_queue.memory_order_violation_handler = (
             self._record_memory_order_violation)
@@ -323,8 +325,10 @@ class ReorderBuffer(PipelineStage, Subscriber):
 
     def operate(self):
         """Replay memory-order violations, then commit completed instructions."""
+        self.commit_block_reason = None
         if self.memory_order_violation_uid is not None:
             self._process_memory_order_violation()
+            self.commit_block_reason = 'replay'
             return
 
         n_commit = 0
@@ -342,8 +346,14 @@ class ReorderBuffer(PipelineStage, Subscriber):
             id = self.ID_PREFIX + str(self.current_head_id)
             head = self.current_queue[id]
             if not head.done or not head.control_ready or head.spec_exec:
+                self.commit_block_reason = ('not_done' if not head.done
+                                            else 'control' if not head.control_ready
+                                            else 'speculative')
                 log.debug('reorder_buffer.commit_blocked',
                           tag=id,
+                          kind=head.kind,
+                          done=head.done,
+                          control_ready=head.control_ready,
                           reason='not_done' if not head.done else 'speculative')
                 break
 
@@ -690,6 +700,7 @@ class ReorderBuffer(PipelineStage, Subscriber):
         else:
             self.flush_root.flush()
             self.n_branch_incorrect += 1
+            self.n_flushes += 1
             if entry.value.taken and not entry.value.actually_taken:
                 self.register_file['pc'] = entry.value.not_taken_addr
             else:

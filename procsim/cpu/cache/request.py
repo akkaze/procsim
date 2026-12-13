@@ -26,11 +26,12 @@ class CacheRequest:
 
 
 class CacheAccess:
-    def __init__(self, request, access_latency):
+    def __init__(self, request, access_latency, counted=True):
         self.uid = request.uid
         self.address = request.address
         self.is_write = request.is_write
         self.remaining_latency = access_latency
+        self.counted = counted
         self.stage = 'lookup'
         self.victim_way = None
         self.victim = None

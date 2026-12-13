@@ -4,6 +4,7 @@ from procsim.branch.branch_info import BranchInfo
 from procsim.branch.static.always_taken import AlwaysTaken
 from procsim.branch.static.back_taken_forward_not import BackTakenForwardNot
 from procsim.branch.static.never_taken import NeverTaken
+from procsim.cpu.cache import CacheRequest, RequestId
 from procsim.memory.sparse import SparseMemory
 from procsim.isa.decoder import decode_instruction
 from procsim.isa.opcode import Opcode
@@ -376,6 +377,131 @@ class TestFetch(unittest.TestCase):
         self.assertEqual(cache.requested, [0, 0],
                          'The discarded word must be requested again')
         self.assertEqual(self.reg_file['pc'], 4)
+
+
+class MultiRequestCache:
+    """Instruction cache double that tracks several outstanding requests.
+
+    Args:
+        memory: Memory the cache reads instruction words from.
+        latency: Number of extra polls before a request completes.
+        line_size_bytes: Line size reported to the Fetch unit, or None.
+    """
+
+    def __init__(self, memory, latency=0, line_size_bytes=None):
+        self.memory = memory
+        self.latency = latency
+        self.line_size_bytes = line_size_bytes
+        self.pending = {}
+        self.requested = []
+        self.prefetched = []
+        self.reads = []
+
+    def request(self, request):
+        if request.uid in self.pending:
+            return False
+        self.pending[request.uid] = self.latency
+        if request.uid.kind != 'prefetch':
+            self.requested.append(request.address)
+        return True
+
+    def complete(self, request):
+        remaining = self.pending.get(request.uid)
+        if remaining is None:
+            return False
+        if remaining > 0:
+            self.pending[request.uid] = remaining - 1
+            return False
+        del self.pending[request.uid]
+        return True
+
+    def read(self, address, size=4):
+        self.reads.append(address)
+        return self.memory.read(address, size)
+
+    def prefetch(self, address):
+        request = CacheRequest(RequestId('prefetch', address, 'prefetch'),
+                               address)
+        if not self.request(request):
+            return None
+        self.prefetched.append(address)
+        return request
+
+
+class TestFetchCachePipelining(unittest.TestCase):
+
+    def setUp(self):
+        self.reg_file = RegisterFile(32, gpr_prefix='x')
+        self.decode = DecodeStub()
+        self.memory = SparseMemory()
+        write_program(self.memory, PROGRAM)
+        self.reg_file['pc'] = 0
+
+    def make_fetch(self, cache, outstanding=1, prefetch=False, width=4):
+        return Fetch(self.reg_file, self.memory, self.decode, NeverTaken(),
+                     width=width, instruction_cache=cache,
+                     outstanding_requests=outstanding,
+                     prefetch_next_line=prefetch)
+
+    def test_multiple_outstanding_requests(self):
+        cache = MultiRequestCache(self.memory)
+        fetch = self.make_fetch(cache, outstanding=4)
+        fetch.tick()
+
+        self.assertEqual(cache.requested[:4], [0, 4, 8, 12])
+        self.assertEqual([food.pc for food in self.decode.log], [0, 4, 8, 12])
+        self.assertEqual(len(fetch.pending_fetches), 3,
+                         'Fetch keeps the request queue full')
+
+    def test_outstanding_requests_still_wait_for_the_cache(self):
+        cache = MultiRequestCache(self.memory, latency=2)
+        fetch = self.make_fetch(cache, outstanding=4)
+        fetch.tick()
+
+        self.assertEqual(self.decode.log, [])
+        self.assertEqual(len(fetch.pending_fetches), 4)
+
+        for _ in range(20):
+            fetch.tick()
+            if len(self.decode.log) == len(PROGRAM):
+                break
+        self.assertEqual([food.pc for food in self.decode.log],
+                         [0, 4, 8, 12, 16])
+
+    def test_prefetch_next_line(self):
+        cache = MultiRequestCache(self.memory, line_size_bytes=8)
+        fetch = self.make_fetch(cache, prefetch=True)
+        fetch.tick()
+
+        self.assertEqual(cache.requested, [0, 4, 8, 12])
+        self.assertEqual(cache.prefetched, [8, 16])
+
+    def test_prefetch_disabled_by_default(self):
+        cache = MultiRequestCache(self.memory, line_size_bytes=8)
+        fetch = self.make_fetch(cache)
+        fetch.tick()
+
+        self.assertEqual(cache.prefetched, [])
+
+    def test_redirect_discards_outstanding_requests(self):
+        program = [encode_b(1, 2, 8, 0),   # 0x00 beq x1, x2, +8
+                   encode_i(5, 0, 1, 0),   # 0x04 not taken path
+                   encode_i(6, 0, 2, 0),   # 0x08 taken path
+                   EBREAK_WORD]            # 0x0c
+        write_program(self.memory, program)
+        cache = MultiRequestCache(self.memory)
+        fetch = Fetch(self.reg_file, self.memory, self.decode,
+                      AlwaysTaken(), width=1, instruction_cache=cache,
+                      outstanding_requests=4)
+        fetch.tick()
+
+        self.assertEqual(self.decode.log[0].pc, 0)
+        self.assertEqual([request.address for request in fetch.discarded_fetches],
+                         [4, 8, 12])
+        self.assertEqual(len(fetch.pending_fetches), 0)
+
+        fetch.tick()
+        self.assertEqual(self.decode.log[1].pc, 8)
 
 
 if __name__ == '__main__':
