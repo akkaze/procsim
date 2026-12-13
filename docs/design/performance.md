@@ -120,6 +120,29 @@ python -m procsim programs/bubble_sort.S --plot
 
 无显示器环境（如 CI）可用 `MPLBACKEND=Agg` 运行；实时窗口需要交互式后端。
 
+## 性能跟踪文件（默认输出）
+
+**无论是否加 `--plot`，每次仿真都会把逐周期性能追踪写成 CSV**：
+`<program>.trace.csv`（与 `.disasm` 同目录，已被 `.gitignore` 忽略）。报告
+末尾打印 `Performance Trace: <path>`。
+
+采样器是 `core/trace.py` 的 `PerformanceTracer`，注册在时钟上、瓶颈分析器
+之后，因此每行精确对应当拍状态；`--plot` 的仪表盘只是读取同一份数据做
+可视化。列含义：
+
+| 列 | 含义 |
+|---|---|
+| `cycle` | CPU 周期 |
+| `committed` / `fetched` | 当拍提交 / 取指的指令条数（增量） |
+| `rob_occupancy` | 当拍 ROB 在飞指令数 |
+| `branch_correct` / `branch_incorrect` | 当拍分支预测对 / 错（增量） |
+| `l1i_accesses` / `l1i_hits` | 当拍 L1I 访问 / 命中（增量） |
+| `l1d_accesses` / `l1d_hits` | 当拍 L1D 访问 / 命中（增量） |
+| `bottleneck` | 当拍主导瓶颈原因（见下节字段） |
+
+无显示器时可直接对该 CSV 做事后分析，例如用 pandas 画滑动平均 IPC、
+ROB 占用随时间的曲线，或统计各瓶颈原因的占比。
+
 ## 瓶颈报告解读
 
 每次仿真结束打印 `Bottleneck Analysis`，把每个 CPU 周期归因到主导限制

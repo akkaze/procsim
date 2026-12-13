@@ -33,6 +33,7 @@ class BottleneckProfiler(Clocked):
         self.enabled = enabled
         self.n_cycles = 0
         self.counts = OrderedDict((reason, 0) for reason in REASONS)
+        self.current_reason = None
         self._last_committed = 0
         self._last_fetched = 0
         self._last_flushes = 0
@@ -89,6 +90,7 @@ class BottleneckProfiler(Clocked):
         else:
             reason = 'pipeline_drain'
         self.counts[reason] += 1
+        self.current_reason = reason
 
     def trigger(self):
         pass

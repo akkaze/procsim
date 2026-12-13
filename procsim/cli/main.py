@@ -57,25 +57,30 @@ def main():
             isa=args.isa,
         )
         soc = SoC(program, config, options)
+        trace_file = str(source) + '.trace.csv'
 
         try:
-            _run(soc, args)
+            _run(soc, args, trace_file)
         except EndOfProgram:
             if args.console_output:
                 print('end:\t' + soc.console_output())
             print_report(soc, config, log)
+            print('Performance Trace: %s' % trace_file)
             soc.finalize()
     finally:
         if temp_dir is not None:
             temp_dir.cleanup()
 
 
-def _run(soc, args):
+def _run(soc, args, trace_file):
     clock = soc.clock
+    from procsim.core.trace import PerformanceTracer
+    tracer = PerformanceTracer(soc)
+    clock.register(tracer)
     plot = None
     if args.plot:
         from procsim.cli.live_plot import LivePlot
-        plot = LivePlot(soc)
+        plot = LivePlot(soc, tracer)
 
     try:
         while True:
@@ -88,10 +93,11 @@ def _run(soc, args):
             elif args.console_output:
                 print(out)
 
+            soc.tick()
+
             if plot is not None:
                 plot.update()
-
-            soc.tick()
     finally:
+        tracer.write_csv(trace_file)
         if plot is not None:
             plot.close()

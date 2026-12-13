@@ -1,6 +1,8 @@
-"""Live multi-panel performance dashboard for the --plot option."""
+"""Live multi-panel performance dashboard for the --plot option.
 
-from collections import deque
+The dashboard only renders; all sampling happens in
+``procsim.core.trace.PerformanceTracer``, which also writes the CSV trace.
+"""
 
 from procsim.core.bottleneck import REASONS
 
@@ -21,41 +23,27 @@ class LivePlot:
 
     Six panels track throughput, front-end supply, in-flight occupancy,
     branch prediction, cache hit rates, and the cumulative bottleneck
-    histogram. Counters are sampled every cycle but redrawing is throttled,
-    so the simulation is not slowed down by per-cycle rendering.
+    histogram. Redrawing is throttled so the simulation is not slowed down
+    by per-cycle rendering.
 
     Args:
-        soc: SoC whose processor and bottleneck profiler are sampled.
+        soc: SoC being simulated.
+        tracer: PerformanceTracer supplying per-cycle rows.
         window: Number of recent cycles shown in the time-series panels.
         redraw_interval: Redraw every this many cycles.
     """
 
-    def __init__(self, soc, window=200, redraw_interval=25):
+    def __init__(self, soc, tracer, window=200, redraw_interval=25):
         import matplotlib.pyplot as plt
 
         self.soc = soc
+        self.tracer = tracer
         self.plt = plt
         self.window = window
         self.redraw_interval = redraw_interval
         processor = soc.processor
         self.rob = processor.reorder_buffer
-        self.fetch = processor.fetch
-        self.l1i = processor.l1i
-        self.l1d = processor.l1d
         self.width = processor.superscalar_width
-
-        self.cycles = deque(maxlen=window)
-        self.committed = deque(maxlen=window)
-        self.fetched = deque(maxlen=window)
-        self.occupancy = deque(maxlen=window)
-        self.branch_correct = deque(maxlen=window)
-        self.branch_incorrect = deque(maxlen=window)
-        self.l1i_acc = deque(maxlen=window)
-        self.l1i_hit = deque(maxlen=window)
-        self.l1d_acc = deque(maxlen=window)
-        self.l1d_hit = deque(maxlen=window)
-        self._last = dict(committed=0, fetched=0, correct=0, incorrect=0,
-                          l1i_acc=0, l1i_hit=0, l1d_acc=0, l1d_hit=0)
 
         plt.ion()
         self.fig, axes = plt.subplots(2, 3, figsize=(16, 8))
@@ -106,29 +94,8 @@ class LivePlot:
         self.fig.tight_layout()
 
     def update(self):
-        """Sample counters for this cycle and redraw when due."""
-        tick = self.soc.clock.n_ticks
-        now = dict(committed=self.rob.n_committed,
-                   fetched=self.fetch.n_instructions_fetched,
-                   correct=self.rob.n_branch_correct,
-                   incorrect=self.rob.n_branch_incorrect,
-                   l1i_acc=self.l1i.n_accesses,
-                   l1i_hit=self.l1i.n_hits,
-                   l1d_acc=self.l1d.n_accesses,
-                   l1d_hit=self.l1d.n_hits)
-        last = self._last
-        self.cycles.append(tick)
-        self.committed.append(now['committed'] - last['committed'])
-        self.fetched.append(now['fetched'] - last['fetched'])
-        self.occupancy.append(len(self.rob.current_queue))
-        self.branch_correct.append(now['correct'] - last['correct'])
-        self.branch_incorrect.append(now['incorrect'] - last['incorrect'])
-        self.l1i_acc.append(now['l1i_acc'] - last['l1i_acc'])
-        self.l1i_hit.append(now['l1i_hit'] - last['l1i_hit'])
-        self.l1d_acc.append(now['l1d_acc'] - last['l1d_acc'])
-        self.l1d_hit.append(now['l1d_hit'] - last['l1d_hit'])
-        self._last = now
-        if tick % self.redraw_interval == 0:
+        """Redraw when due; sampling is done by the tracer each cycle."""
+        if self.soc.clock.n_ticks % self.redraw_interval == 0:
             self._redraw()
 
     @staticmethod
@@ -148,8 +115,7 @@ class LivePlot:
     @staticmethod
     def _ratio_series(numerator, denominator, kernel):
         """Moving-average ratio of two per-cycle delta series."""
-        xs = []
-        ys = []
+        xs, ys = [], []
         if len(numerator) < kernel or kernel <= 1:
             return xs, ys
         num_sums = [0]
@@ -165,35 +131,46 @@ class LivePlot:
         return xs, ys
 
     def _redraw(self):
-        x0 = self.cycles[0]
+        rows = self.tracer.rows[-self.window:]
+        if not rows:
+            return
+        cycles = [row[0] for row in rows]
+        committed = [row[1] for row in rows]
+        fetched = [row[2] for row in rows]
+        occupancy = [row[3] for row in rows]
+        correct = [row[4] for row in rows]
+        incorrect = [row[5] for row in rows]
+        l1i_acc = [row[6] for row in rows]
+        l1i_hit = [row[7] for row in rows]
+        l1d_acc = [row[8] for row in rows]
+        l1d_hit = [row[9] for row in rows]
         kernel = max(1, self.window // 20)
 
-        xs, ys = self._smooth(self.committed, kernel)
-        self.line_ipc.set_data([x0 + i for i in xs], ys)
+        xs, ys = self._smooth(committed, kernel)
+        self.line_ipc.set_data([cycles[i] for i in xs], ys)
         ticks = max(1, self.soc.clock.n_ticks)
-        self.line_avg.set_data([x0, self.cycles[-1]],
+        self.line_avg.set_data([cycles[0], cycles[-1]],
                                [self.rob.n_committed / ticks] * 2)
 
-        xs, ys = self._smooth(self.fetched, kernel)
-        self.line_fetch.set_data([x0 + i for i in xs], ys)
+        xs, ys = self._smooth(fetched, kernel)
+        self.line_fetch.set_data([cycles[i] for i in xs], ys)
 
-        self.line_occ.set_data(list(self.cycles), list(self.occupancy))
+        self.line_occ.set_data(cycles, occupancy)
 
-        xs, ys = self._ratio_series(self.branch_correct,
-                                    [c + i for c, i in
-                                     zip(self.branch_correct,
-                                         self.branch_incorrect)], kernel)
-        self.line_bpa.set_data([x0 + i for i in xs], ys)
+        xs, ys = self._ratio_series(correct,
+                                    [c + i for c, i in zip(correct, incorrect)],
+                                    kernel)
+        self.line_bpa.set_data([cycles[i] for i in xs], ys)
 
-        xs, ys = self._ratio_series(self.l1i_hit, self.l1i_acc, kernel)
-        self.line_l1i.set_data([x0 + i for i in xs], ys)
-        xs, ys = self._ratio_series(self.l1d_hit, self.l1d_acc, kernel)
-        self.line_l1d.set_data([x0 + i for i in xs], ys)
+        xs, ys = self._ratio_series(l1i_hit, l1i_acc, kernel)
+        self.line_l1i.set_data([cycles[i] for i in xs], ys)
+        xs, ys = self._ratio_series(l1d_hit, l1d_acc, kernel)
+        self.line_l1d.set_data([cycles[i] for i in xs], ys)
 
         for ax in (self.line_ipc.axes, self.line_fetch.axes,
                    self.line_occ.axes, self.line_bpa.axes,
                    self.line_l1i.axes):
-            ax.set_xlim(x0, max(x0 + 1, self.cycles[-1]))
+            ax.set_xlim(cycles[0], max(cycles[0] + 1, cycles[-1]))
 
         self._redraw_bottlenecks()
         self.fig.tight_layout()
