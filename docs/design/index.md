@@ -58,7 +58,9 @@ L1I/L1D 位于 `cpu/cache/`，处于 CPU 内部、AXI 之前；`memory/` 只包�
 
 ```text
 IF: Fetch(+L1I) 1 个握手周期
-ID: Decode        pipeline_depth 级，每级 stage_latency 个周期
+IF→ID: StageQueue  pipeline_depth - 1 级流水寄存器
+ID: Decode        1 级流水
+每级:              stage_latency 个周期（pipeline.yaml）
 EX/MEM: RS/LSQ    按 Opcode 类别选择的执行延迟（pipeline.yaml）
 WB: ROB           每周期按 width 按序提交
 ```

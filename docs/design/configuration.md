@@ -158,8 +158,9 @@ ALU 指令的最小寿命约为
 决定流水线每多少拍推进一次，吞吐相应降为每 `stage_latency` 拍 `width` 条。
 所有值必须是 ≥1 的整数，修改后只改变时序，不改变体系结构结果。终端报告的
 `Pipeline` 行显示级数 × 每级周期 = 延迟，`Pipeline Depth` 行显示当前生效的
-各阶段值。当前模型中 IF/EX/MEM/WB 由缓存、执行延迟和提交宽度建模，可伸缩的
-流水级数作用于前端译码段。
+各阶段值。`pipeline_depth` 统计包含 Decode 在内的前端流水级数：处理器在
+Fetch 与 Decode 之间插入 `pipeline_depth - 1` 级流水寄存器，Decode 固定 1 级；
+IF/EX/MEM/WB 仍由缓存延迟、执行延迟和提交宽度建模。
 
 多 Bank RegisterFile 的专用配置和仲裁语义见 [register_file.md](register_file.md)。
 

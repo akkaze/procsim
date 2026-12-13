@@ -16,12 +16,13 @@ from procsim.isa.opcode import (
 class PipelineTiming:
     """Configurable pipeline depth and stage latencies.
 
-    ``pipeline_depth`` is the number of pipeline stages and ``stage_latency``
-    is the number of cycles each stage takes. An instruction therefore spends
-    ``pipeline_depth * stage_latency`` cycles in the front-end pipeline, and a
-    new instruction group leaves it once every ``stage_latency`` cycles. In
-    this model the depth knob applies to the decode pipeline; the other stages
-    are fixed and parameterised as execution latencies selected by opcode
+    ``pipeline_depth`` is the number of front-end pipeline stages, including
+    the decode stage. The processor inserts ``pipeline_depth - 1`` pipeline
+    registers between Fetch and Decode and keeps Decode at a single stage.
+    ``stage_latency`` is the number of cycles every stage takes, so an
+    instruction spends ``pipeline_depth * stage_latency`` cycles in the front
+    end and a new instruction group leaves it once every ``stage_latency``
+    cycles. The remaining values are execution latencies selected by opcode
     class.
     """
 

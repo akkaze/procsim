@@ -17,6 +17,7 @@ from procsim.cpu.register_file import RegisterFile
 from procsim.cpu.vector_register_file import VectorRegisterFile
 from procsim.frontend.decode import Decode
 from procsim.frontend.fetch import Fetch
+from procsim.frontend.stage_queue import StageQueue
 from procsim.isa.isa_parser import IsaParser
 from procsim.isa.scalar import s32
 from procsim.isa.vector import ELEN, VLEN
@@ -131,12 +132,25 @@ class Processor:
                              capacity=self._capacity('decode'),
                              width=self._width('decode'),
                              isa=self.isa,
-                             depth=self.timing.pipeline_depth,
+                             depth=1,
                              stage_latency=self.timing.stage_latency)
+
+        # Extra front-end pipeline registers between Fetch and Decode. The
+        # configured pipeline_depth counts the Decode stage itself, so only
+        # pipeline_depth - 1 registers are inserted.
+        self.stage_queue = None
+        front_end_queue = self.decode
+        if self.timing.pipeline_depth > 1:
+            self.stage_queue = StageQueue(
+                self.decode,
+                stages=self.timing.pipeline_depth - 1,
+                width=self._width('decode'),
+                stage_latency=self.timing.stage_latency)
+            front_end_queue = self.stage_queue
 
         self.fetch = Fetch(self.register_file,
                            backing,
-                           self.decode,
+                           front_end_queue,
                            self.branch_predictor,
                            width=self._width('fetch'),
                            instruction_cache=self.l1i,
@@ -187,6 +201,9 @@ class Processor:
         self.clock.register(self.reorder_buffer,
                             config['reorder_buffer'].get('frequency_mhz'))
         self.clock.register(self.decode, config['decode'].get('frequency_mhz'))
+        if self.stage_queue is not None:
+            self.clock.register(self.stage_queue,
+                                config['decode'].get('frequency_mhz'))
         self.clock.register(self.fetch, config['fetch'].get('frequency_mhz'))
 
         self.reorder_buffer.set_pipeline_flush_root(self.fetch)
