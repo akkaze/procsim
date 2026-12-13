@@ -49,6 +49,21 @@ class TestIntegerUnit(unittest.TestCase):
         unit.tick()
         self.assertEqual(self.bus_log.log, [Result('ROB1', 7)])
 
+    def test_stage_advances(self):
+        """The stage property tracks which pipeline stage an entry occupies."""
+        unit = IntegerUnit(self.bus_log)
+        add = IntegerLogical('ROB1', Opcode.ADD, 1, 2)
+        add.DELAY = 3
+        unit.feed(add)
+        entry = unit.future[0]
+        self.assertEqual(entry.stage, 1)
+        unit.trigger()  # join current after the feed cycle
+        self.assertEqual(entry.stage, 1)
+        unit.trigger()  # remaining 2 -> 1
+        self.assertEqual(entry.stage, 2)
+        unit.trigger()  # remaining 1 -> 0, final stage
+        self.assertEqual(entry.stage, 3)
+
     def test_pipelined_throughput(self):
         """One instruction can be fed per cycle once the pipeline is full."""
         unit = IntegerUnit(self.bus_log)

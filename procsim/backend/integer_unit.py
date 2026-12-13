@@ -14,6 +14,15 @@ class _PipelineEntry:
         self.instruction = instruction
         self.remaining = remaining
 
+    @property
+    def stage(self):
+        """1-based pipeline stage the instruction currently occupies.
+
+        An instruction enters at stage 1 (``remaining == DELAY - 1``) and
+        reaches the final stage ``DELAY`` when ``remaining`` hits 0.
+        """
+        return self.instruction.DELAY - self.remaining
+
 
 class IntegerUnit(ExecutionUnit):
     """A pipelined integer ExecutionUnit for integer and logical ops.
@@ -40,11 +49,12 @@ class IntegerUnit(ExecutionUnit):
             instruction: An IntegerLogical Instruction to execute.
         """
         assert not self.future, 'IntegerUnit fed twice in one cycle'
-        self.future.append(_PipelineEntry(instruction,
-                                          max(0, instruction.DELAY - 1)))
+        entry = _PipelineEntry(instruction, max(0, instruction.DELAY - 1))
+        self.future.append(entry)
         log.debug('integer_unit.feed',
                   tag=instruction.tag,
-                  delay=instruction.DELAY)
+                  delay=instruction.DELAY,
+                  stage=entry.stage)
 
     def full(self):
         """Return True if the unit already accepted an instruction this cycle."""
@@ -57,7 +67,8 @@ class IntegerUnit(ExecutionUnit):
                 result = entry.instruction.execute()
                 log.debug('integer_unit.execute',
                           tag=result.tag,
-                          value=result.value)
+                          value=result.value,
+                          stage=entry.stage)
                 self.broadcast_bus.publish(result)
 
     def trigger(self):
