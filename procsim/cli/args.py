@@ -69,7 +69,10 @@ def get_args():
 
     parser.add_argument('--plot',
                         action='store_true',
-                        dest='plot')
+                        dest='plot',
+                        help='Show a live six-panel performance dashboard '
+                             '(throughput, front-end supply, ROB occupancy, '
+                             'branch accuracy, cache hit rate, bottlenecks)')
 
     parser.add_argument('--no-console-output',
                         action='store_false',

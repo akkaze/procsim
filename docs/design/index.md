@@ -171,4 +171,5 @@ ROB、保留站、执行单元和 LSQ 只清除该 load 及后继，保留较老
 - [配置组织与多时钟调度](configuration.md)
 - [多 Bank RegisterFile](register_file.md)
 - [AXI、DRAM、Cache 与 LSQ](memory_system.md)
+- [性能分析与调优](performance.md)
 - [统计、实现约束与验证](verification.md)
