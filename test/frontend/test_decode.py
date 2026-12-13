@@ -255,6 +255,43 @@ class TestDecode(unittest.TestCase):
                 unit.tick()
                 self.assertEqual(len(rob.log), 1)
 
+    def test_depth_is_a_pipelined_stage_count(self):
+        """Depth N adds N cycles of latency without reducing throughput."""
+        rob = ReorderBufferStub()
+        unit = Decode(rob, capacity=16, width=2, depth=3)
+        words = [encode_i(i, 0, i, 0) for i in range(1, 7)]
+        for pc, word in enumerate(words):
+            unit.feed(food(word, 4 * pc))
+
+        for _ in range(3):
+            unit.tick()
+        self.assertEqual(rob.log, [], 'Three decode stages add three cycles')
+
+        unit.tick()
+        self.assertEqual(len(rob.log), 2)
+        unit.tick()
+        self.assertEqual(len(rob.log), 4)
+        unit.tick()
+        self.assertEqual(len(rob.log), 6)
+
+    def test_each_instruction_pays_the_full_depth(self):
+        """A late instruction cannot skip stages that an earlier one occupies."""
+        unit = Decode(self.rob, capacity=8, width=1, depth=2)
+        unit.feed(food(encode_i(1, 0, 1, 0), 0))
+        unit.tick()
+        unit.tick()
+        self.assertEqual(self.rob.log, [])
+
+        # The second instruction joins the pipeline behind the first one.
+        unit.feed(food(encode_i(2, 0, 2, 0), 8))
+        unit.tick()
+        self.assertEqual(len(self.rob.log), 1)
+        unit.tick()
+        self.assertEqual(len(self.rob.log), 1,
+                         'Second instruction is still in the pipeline')
+        unit.tick()
+        self.assertEqual(len(self.rob.log), 2)
+
     def test_reorder_buffer_full_blocks_dispatch(self):
         self.rob.is_full = True
         self.unit.feed(food(encode_i(1, 2, 5, 0)))

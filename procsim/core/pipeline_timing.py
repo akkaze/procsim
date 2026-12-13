@@ -16,11 +16,11 @@ from procsim.isa.opcode import (
 class PipelineTiming:
     """Configurable stage depths for the in-order front end and execution.
 
-    ``decode_depth`` is the number of cycles an instruction spends between
-    entering the decode stage and being dispatched to the ROB. The remaining
-    values are execution latencies selected by opcode class. Defaults match the
-    historical hard-coded instruction delays, so leaving ``pipeline.yaml``
-    untouched preserves earlier timing.
+    ``decode_depth`` is the number of decode pipeline stages: an instruction
+    entering the decode stage is dispatched to the ROB ``decode_depth`` cycles
+    later, while instructions in different stages progress simultaneously so
+    the steady-state throughput is unchanged. The remaining values are
+    execution latencies selected by opcode class.
     """
 
     def __init__(self, decode_depth, alu_latency, branch_latency,
