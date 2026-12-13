@@ -8,6 +8,7 @@ from procsim.backend.reservation_station import ReservationStation
 from procsim.config import load_config
 from procsim.core.clock import Clock
 from procsim.core.end_of_program import EndOfProgram
+from procsim.core.pipeline_timing import PipelineTiming
 from procsim.cpu.register_file import RegisterFile
 from procsim.isa.instruction import RiscvInstruction
 from procsim.isa.opcode import Opcode
@@ -38,7 +39,8 @@ class TestIntegration(unittest.TestCase):
 
         lsq = LoadStoreQueue(self.memory, self.bus)
 
-        self.rob = ReorderBuffer(self.rf, rs, lsq)
+        timing = PipelineTiming.from_config(load_config(None))
+        self.rob = ReorderBuffer(self.rf, rs, lsq, timing=timing)
 
         self.clock.register(self.rob)
         self.clock.register(lsq)

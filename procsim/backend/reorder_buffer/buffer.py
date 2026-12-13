@@ -42,7 +42,6 @@ from procsim.isa.scalar import (
 from procsim.isa.vector import VLMAX, VectorConfig, VectorState
 from procsim.core.logging import get_logger
 from procsim.core.pipeline_stage import PipelineStage
-from procsim.core.pipeline_timing import PipelineTiming
 
 log = get_logger('reorder_buffer')
 
@@ -59,7 +58,10 @@ class ReorderBuffer(PipelineStage, Subscriber):
                  vector_register_file=None, fp_register_file=None,
                  broadcast_bus=None, timing=None, vlen=128, elen=32):
         super().__init__()
-        self.timing = timing or PipelineTiming()
+        if timing is None:
+            raise ValueError('timing 必须由 PipelineTiming.from_config() '
+                             '传入，不能为 None')
+        self.timing = timing
         self.register_file = reg_file
         self.vector_register_file = (reg_file if vector_register_file is None
                                      else vector_register_file)

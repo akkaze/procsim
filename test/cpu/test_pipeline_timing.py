@@ -56,7 +56,7 @@ def run_program(config, source, limit=5000):
 class TestPipelineTiming(unittest.TestCase):
 
     def test_defaults_match_legacy_instruction_delays(self):
-        timing = PipelineTiming()
+        timing = PipelineTiming.from_config(load_config(None))
         self.assertEqual(timing.decode_depth, 1)
         self.assertEqual(timing.instruction_delay(Opcode.ADD), 2)
         self.assertEqual(timing.instruction_delay(Opcode.BEQ), 2)
@@ -70,11 +70,14 @@ class TestPipelineTiming(unittest.TestCase):
         self.assertEqual(timing.instruction_delay(Opcode.FSQRT_S), 14)
 
     def test_invalid_depths_are_rejected(self):
+        base = dict(decode_depth=1, alu_latency=2, branch_latency=2,
+                    jump_latency=1, load_store_latency=4, vector_latency=3,
+                    fp_latency=4, fp_div_latency=10, fp_sqrt_latency=14)
         for kwargs in ({'decode_depth': 0}, {'alu_latency': -1},
                        {'branch_latency': 1.5}, {'jump_latency': True}):
             with self.subTest(kwargs=kwargs):
                 with self.assertRaises(ValueError):
-                    PipelineTiming(**kwargs)
+                    PipelineTiming(**{**base, **kwargs})
 
     def test_config_defaults_match_code_defaults(self):
         values = load_config(None)['pipeline']

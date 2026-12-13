@@ -10,6 +10,7 @@ from procsim.backend.reservation_station import ReservationStation
 from procsim.config import load_config
 from procsim.core.clock import Clock
 from procsim.core.end_of_program import EndOfProgram
+from procsim.core.pipeline_timing import PipelineTiming
 from procsim.cpu.fp_register_file import FpRegisterFile
 from procsim.cpu.register_file import RegisterFile
 from procsim.isa.decoder import decode_instruction
@@ -282,10 +283,12 @@ class TestFpReorderBuffer(unittest.TestCase):
         station = ReservationStation()
         station.register(unit)
         load_store_queue = LoadStoreQueue(memory, bus)
+        timing = PipelineTiming.from_config(load_config(None))
         rob = ReorderBuffer(register_file, station, load_store_queue,
                             vector_register_file=register_file,
                             fp_register_file=fp_register_file,
-                            broadcast_bus=bus)
+                            broadcast_bus=bus,
+                            timing=timing)
         for component in (rob, station, load_store_queue, unit):
             clock.register(component)
         bus.subscribe(rob)
