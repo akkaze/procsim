@@ -33,6 +33,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+          pip install pytest
 
       - name: Build Rust decoder
         run: |
@@ -47,12 +48,12 @@ jobs:
         run: python -m compileall -q procsim test
 
       - name: Unit tests with the Rust decoder
-        run: python -m unittest discover -s test -q
+        run: pytest test -q
 
       - name: Unit tests with the pure Python decoder
         env:
           PROCSIM_NO_ACCEL: '1'
-        run: python -m unittest discover -s test -q
+        run: pytest test -q
 
       - name: CLI smoke tests
         run: |
