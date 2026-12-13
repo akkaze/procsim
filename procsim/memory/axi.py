@@ -1,7 +1,17 @@
+from typing import NamedTuple
+
 from procsim.core.clocked import Clocked
 from procsim.core.logging import get_logger
 
 log = get_logger('axi')
+
+
+class _PendingResponse(NamedTuple):
+    """A burst whose response is due, with its owning transaction."""
+
+    transaction_id: int
+    transaction: dict
+    burst: dict
 
 
 class AXI4MemoryPort(Clocked):
@@ -216,15 +226,18 @@ class AXI4MemoryPort(Clocked):
                     burst['response_delay'] -= 1
                 if (burst['sent'] and burst['dram_complete']
                         and not burst['response_done'] and burst['response_delay'] <= 0):
-                    responses.append((transaction_id, transaction, burst))
+                    responses.append(_PendingResponse(
+                        transaction_id, transaction, burst))
                 if not burst['sent'] and burst['beats_sent'] == 0:
                     burst['request_delay'] -= 1
                 if not burst['sent'] and burst['request_delay'] <= 0:
                     requests.append(burst)
 
         if responses:
-            transaction_id, transaction, burst = min(
-                responses, key=lambda item: item[2]['sequence'])
+            pending = min(responses, key=lambda item: item.burst['sequence'])
+            transaction_id = pending.transaction_id
+            transaction = pending.transaction
+            burst = pending.burst
             if burst['write']:
                 burst['response_done'] = True
                 log.debug('axi.b', burst_id=burst['id'])

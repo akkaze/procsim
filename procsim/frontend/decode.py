@@ -11,15 +11,17 @@ log = get_logger('decode')
 class Decode(PipelineStage):
     """Decode RV32IM/RV32F/RVV instruction words and dispatch them to the ROB."""
 
-    def __init__(self, reorder_buffer, capacity=32, width=4, isa=None):
+    def __init__(self, reorder_buffer, capacity=32, width=4, isa=None, depth=1):
         super().__init__()
         if capacity < 1:
             raise ValueError('capacity must be >= 1')
+        if depth < 1:
+            raise ValueError('depth must be >= 1')
         self.reorder_buffer = reorder_buffer
         self.CAPACITY = capacity
         self.width = width
         self.isa = isa
-        self.DELAY = 1
+        self.DELAY = depth
         self.current_queue = []
         self.current_timer = 0
         self.future_queue = []
@@ -31,7 +33,7 @@ class Decode(PipelineStage):
             self.future_timer = max(0, self.DELAY - 1)
         self.future_queue.append(instruction)
         log.debug('decode.feed',
-                  instruction=instruction['instruction_str'],
+                  instruction=instruction.instruction_str,
                   queued=len(self.future_queue))
 
     def full(self):
@@ -47,7 +49,7 @@ class Decode(PipelineStage):
                 log.debug('decode.stalled', reason='width', issued=n_issue)
                 return
             instruction = _decode(encoded, self.isa)
-            instruction_str = encoded['instruction_str']
+            instruction_str = encoded.instruction_str
             if self.reorder_buffer.full(instruction):
                 log.debug('decode.stalled',
                           reason='backend_full',
@@ -84,12 +86,11 @@ class Decode(PipelineStage):
         self._clear()
 
 
-def _decode(instruction, isa=None):
-    if 'instruction' in instruction:
-        return instruction['instruction']
-    decoded = decode_instruction(instruction['instruction_word'],
-                                 instruction['pc'], isa)
+def _decode(fetched, isa=None):
+    if fetched.instruction is not None:
+        return fetched.instruction
+    decoded = decode_instruction(fetched.instruction_word, fetched.pc, isa)
     if decoded.op in CONDITIONAL_BRANCHES:
-        decoded.branch_info = instruction['branch_info']
+        decoded.branch_info = fetched.branch_info
     return decoded
 

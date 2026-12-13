@@ -13,6 +13,13 @@ def print_report(soc, config, log):
     cpu_config = config['cpu']
 
     print('ISA: %s' % processor.isa)
+    timing = processor.timing
+    print('Pipeline Depth (IF/ID/ALU/Branch/LoadStore/Vector/FP/FP-div/FP-sqrt): '
+          '%d/%d/%d/%d/%d/%d/%d/%d/%d'
+          % (1, timing.decode_depth, timing.alu_latency,
+             timing.branch_latency, timing.load_store_latency,
+             timing.vector_latency, timing.fp_latency,
+             timing.fp_div_latency, timing.fp_sqrt_latency))
     print('Instructions Issued: %d' % rob.n_issued)
     print('Instructions Committed: %d' % rob.n_committed)
     print('Cycles (CPU): %d' % clock.n_ticks)

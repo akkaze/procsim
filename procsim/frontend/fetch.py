@@ -1,7 +1,8 @@
 from procsim.branch.branch_info import BranchInfo
-from procsim.cpu.cache import CacheRequest
+from procsim.cpu.cache import CacheRequest, RequestId
 from procsim.core.clocked import Clocked
 from procsim.frontend.decode import decode_instruction
+from procsim.frontend.instruction import FetchedInstruction
 from procsim.isa.opcode import CONDITIONAL_BRANCHES, HALTS, Opcode
 from procsim.isa.scalar import UINT32_MASK
 from procsim.core.logging import get_logger
@@ -56,18 +57,17 @@ class Fetch(Clocked):
         if word is None:
             return None
         instruction = decode_instruction(word, program_counter, self.isa)
-        food = {'instruction_str': str(instruction),
-                'instruction': instruction,
-                'instruction_word': word,
-                'pc': program_counter}
+        fetched = FetchedInstruction(pc=program_counter,
+                                     instruction_word=word,
+                                     instruction=instruction)
         log.debug('fetch.instruction',
                   pc=program_counter,
-                  instruction=food['instruction_str'])
+                  instruction=fetched.instruction_str)
 
         if instruction.op in CONDITIONAL_BRANCHES:
             branch_info = self.branch_predictor.predict(instruction)
             instruction.branch_info = branch_info
-            food['branch_info'] = branch_info
+            fetched.branch_info = branch_info
             target = branch_info.taken_addr if branch_info.taken else branch_info.not_taken_addr
             self.reg_file['pc'] = target
             log.debug('fetch.branch_predict',
@@ -89,7 +89,7 @@ class Fetch(Clocked):
             log.debug('fetch.halt_stall', pc=program_counter)
         else:
             self.reg_file['pc'] = (program_counter + INSTRUCTION_BYTES) & UINT32_MASK
-        return food
+        return fetched
 
     def _fetch_word(self, program_counter):
         if program_counter % INSTRUCTION_BYTES != 0:
@@ -111,7 +111,8 @@ class Fetch(Clocked):
             log.debug('fetch.cache_complete', pc=request.address)
             return self.instruction_cache.read(request.address, INSTRUCTION_BYTES)
 
-        request = CacheRequest(('fetch', self.fetch_sequence), program_counter)
+        request = CacheRequest(RequestId('fetch', self.fetch_sequence),
+                               program_counter)
         self.fetch_sequence += 1
         if not self.instruction_cache.request(request):
             log.debug('fetch.cache_blocked', pc=program_counter)
@@ -127,10 +128,10 @@ class Fetch(Clocked):
     def operate(self):
         """Feed the Decode unit with up to width instructions."""
         for _ in range(self.width):
-            food = self._fetch_next()
-            if food is None:
+            fetched = self._fetch_next()
+            if fetched is None:
                 return
-            self.decode.feed(food)
+            self.decode.feed(fetched)
 
     def trigger(self):
         pass

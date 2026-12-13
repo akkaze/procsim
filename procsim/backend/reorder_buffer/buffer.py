@@ -39,9 +39,10 @@ from procsim.isa.scalar import (
     STORE_SIZES,
     UINT32_MASK,
 )
-from procsim.isa.vector import VLMAX, VectorState
+from procsim.isa.vector import VLMAX, VectorConfig, VectorState
 from procsim.core.logging import get_logger
 from procsim.core.pipeline_stage import PipelineStage
+from procsim.core.pipeline_timing import PipelineTiming
 
 log = get_logger('reorder_buffer')
 
@@ -56,8 +57,9 @@ class ReorderBuffer(PipelineStage, Subscriber):
     def __init__(self, reg_file, res_station, load_store_queue,
                  branch_predictor=None, capacity=32, width=4,
                  vector_register_file=None, fp_register_file=None,
-                 broadcast_bus=None):
+                 broadcast_bus=None, timing=None):
         super().__init__()
+        self.timing = timing or PipelineTiming()
         self.register_file = reg_file
         self.vector_register_file = (reg_file if vector_register_file is None
                                      else vector_register_file)
@@ -93,7 +95,7 @@ class ReorderBuffer(PipelineStage, Subscriber):
         self.spec_exec = False
         self.memory_uid = 0
         self.vector_state = VectorState()
-        self.committed_vector_state = (0, 0)
+        self.committed_vector_state = self.vector_state.snapshot()
         self.fp_state = FloatState()
 
     def feed(self, front_end_ins):
@@ -228,7 +230,7 @@ class ReorderBuffer(PipelineStage, Subscriber):
             queue_entry = QueueEntry(dest=dest, value=vl, done=True,
                                      kind='vector_config',
                                      spec_exec=self.spec_exec)
-            queue_entry.vector_state = (vl, vtype)
+            queue_entry.vector_state = VectorConfig(vl, vtype)
         elif op in VECTOR_ALU:
             front_end_ins.vl = self.vector_state.vl
             vector_operand = (self._translate_operand(front_end_ins.rs2,
@@ -288,6 +290,8 @@ class ReorderBuffer(PipelineStage, Subscriber):
 
         queue_entry.pc = front_end_ins.pc
         queue_entry.op = op
+        if back_end_ins is not None:
+            back_end_ins.DELAY = self.timing.instruction_delay(op)
         self.future_queue[queue_id] = queue_entry
 
         typ = self._classify(op)
@@ -459,7 +463,7 @@ class ReorderBuffer(PipelineStage, Subscriber):
                 self.spec_exec = True
             elif entry.kind == 'vector_config':
                 vector_state = entry.vector_state
-        self.vector_state.restore(*vector_state)
+        self.vector_state.restore(vector_state)
 
         self.memory_order_violation_uid = None
         self.n_memory_order_violations += 1
@@ -480,7 +484,7 @@ class ReorderBuffer(PipelineStage, Subscriber):
         self.register_alias_table = {}
         self.spec_exec = False
         self.memory_order_violation_uid = None
-        self.vector_state.restore(*self.committed_vector_state)
+        self.vector_state.restore(self.committed_vector_state)
         self.reservation_station.flush()
         self.load_store_queue.flush()
 

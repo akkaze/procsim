@@ -1,6 +1,26 @@
+from dataclasses import dataclass
+from typing import Optional
+
 from procsim.cpu.cache.line import CacheLine
 
 WORD_BYTES = 4
+
+
+@dataclass(frozen=True)
+class CacheLookup:
+    """Where an address maps; ``way`` and ``line`` are absent on a miss."""
+
+    way: Optional[int]
+    line: Optional[CacheLine]
+    offset: int
+
+
+@dataclass(frozen=True)
+class CacheVictim:
+    """The way chosen for replacement and the line it currently holds."""
+
+    way: Optional[int]
+    line: Optional[CacheLine]
 
 
 class SetAssociativeCache:
@@ -39,8 +59,8 @@ class SetAssociativeCache:
         index, tag, offset = self._split(address)
         for way, line in enumerate(self.sets[index]):
             if line is not None and line.tag == tag:
-                return way, line, offset
-        return None, None, offset
+                return CacheLookup(way, line, offset)
+        return CacheLookup(None, None, offset)
 
     def touch(self, line):
         self.time += 1
@@ -52,15 +72,15 @@ class SetAssociativeCache:
         available = [way for way in range(self.associativity)
                      if way not in reserved_ways]
         if not available:
-            return None, None
+            return CacheVictim(None, None)
         for way in available:
             if lines[way] is None:
-                return way, None
+                return CacheVictim(way, None)
         if self.replacement_policy == 'mru':
             way = max(available, key=lambda item: lines[item].last_used)
         else:
             way = min(available, key=lambda item: lines[item].last_used)
-        return way, lines[way]
+        return CacheVictim(way, lines[way])
 
     def invalidate(self, address, way):
         index, _, _ = self._split(address)
@@ -77,8 +97,7 @@ class SetAssociativeCache:
         return line
 
     def get(self, address):
-        _, line, offset = self.lookup(address)
-        return line, offset
+        return self.lookup(address)
 
     def line_address(self, address):
         word = address // self.word_size_bytes

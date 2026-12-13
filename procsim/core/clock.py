@@ -1,7 +1,19 @@
 import structlog
 
+from dataclasses import dataclass
+
 from procsim.core.clocked import Clocked
 from procsim.core.logging import debug_enabled
+
+
+@dataclass
+class ClockEntry:
+    """A registered component and the next time its clock edge fires."""
+
+    component: Clocked
+    period_fs: int
+    next_fs: int
+
 
 class Clock:
     """Coordinate components with independent frequencies in CPU-cycle time.
@@ -26,7 +38,8 @@ class Clock:
         if frequency_mhz <= 0:
             raise ValueError('component frequency must be > 0')
         self.components.append(component)
-        self._schedule.append([component, round(1_000_000_000 / frequency_mhz), 0])
+        self._schedule.append(
+            ClockEntry(component, round(1_000_000_000 / frequency_mhz), 0))
 
     def operate(self):
         """Call operate on every registered component."""
@@ -42,23 +55,24 @@ class Clock:
         """Advance one CPU cycle and run every component edge before its end."""
         target_fs = self.time_fs + self.cpu_period_fs
         while True:
-            pending = [entry for entry in self._schedule if entry[2] < target_fs]
+            pending = [entry for entry in self._schedule
+                       if entry.next_fs < target_fs]
             if not pending:
                 break
-            event_fs = min(entry[2] for entry in pending)
-            due = [entry for entry in pending if entry[2] == event_fs]
+            event_fs = min(entry.next_fs for entry in pending)
+            due = [entry for entry in pending if entry.next_fs == event_fs]
             self.time_fs = event_fs
             if debug_enabled():
                 structlog.contextvars.bind_contextvars(cpu_cycle=self.n_ticks,
                                                        time_fs=event_fs)
 
             # Preserve two-phase updates between all components on this edge.
-            for component, _, _ in due:
-                component.operate()
-            for component, _, _ in due:
-                component.trigger()
             for entry in due:
-                entry[2] += entry[1]
+                entry.component.operate()
+            for entry in due:
+                entry.component.trigger()
+            for entry in due:
+                entry.next_fs += entry.period_fs
 
         self.time_fs = target_fs
         self.n_ticks += 1

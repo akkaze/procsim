@@ -57,6 +57,28 @@ Ramulator2 返回实际 `tCK`。初始化时将其换算为频率并与 `dram.ya
 
 `cpu.yaml` 的 `isa` 字段采用 Spike 风格字符串（默认 `rv32imfv`），按 i/m/f/v 选择启用的扩展组；未实现的扩展字母在启动时直接报错，禁用组的指令在取指/解码阶段按非法指令拒绝。`--isa`、`--superscalar-width`、`--capacity`、`--n-integer-units` 和 `--n-branch-units` 优先于配置文件。
 
+### 流水线深度
+
+`pipeline.yaml` 集中配置前端停留周期和按指令类别的执行延迟：
+
+| 字段 | 默认 | 含义 |
+|---|---:|---|
+| `decode_depth` | 1 | 指令从进入 Decode 到送入 ROB 的周期数 |
+| `alu_latency` | 2 | 标量 ALU、LUI/AUIPC 等 |
+| `branch_latency` | 2 | 条件分支 |
+| `jump_latency` | 1 | JALR |
+| `load_store_latency` | 4 | 标量访存、`flw`/`fsw` 和向量访存 |
+| `vector_latency` | 3 | 向量 ALU |
+| `fp_latency` | 4 | 其余浮点运算 |
+| `fp_div_latency` | 10 | `fdiv.s` |
+| `fp_sqrt_latency` | 14 | `fsqrt.s` |
+
+IF 阶段固定为 1 个握手周期，其 L1I 命中延迟由 `l1i.yaml` 的
+`access_latency_cycles` 控制；WB 为 ROB 每周期按 `width` 按序提交。因此一条
+ALU 指令的最小寿命约为 `1 + decode_depth + alu_latency` 个 CPU 周期。所有值
+必须是 ≥1 的整数；默认值与旧版硬编码延迟一致，修改后只改变时序，不改变
+体系结构结果。终端报告的 `Pipeline Depth` 行显示当前生效值。
+
 多 Bank RegisterFile 的专用配置和仲裁语义见 [register_file.md](register_file.md)。
 
 ## 多时钟调度

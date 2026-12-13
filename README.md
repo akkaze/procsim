@@ -1,5 +1,7 @@
 # procsim
 
+[简体中文](README.zh.md)
+
 ## Usage
 
 procsim executes statically linked RV32IM/RV32F/RVV ELF executables. Assembly
@@ -74,6 +76,13 @@ an instruction from a disabled group fails decoding with
 `--isa rv32imf` overrides the configured string for a single run. Only the
 implemented groups are accepted, so strings such as `rv32imafdc` are rejected
 at startup instead of silently ignoring A/D/C.
+
+`cpu/pipeline.yaml` centralizes pipeline depth: `decode_depth` plus ALU, branch,
+jump, load/store, vector, and FP latencies (`fp_div_latency`/`fp_sqrt_latency`
+for long-latency operations). Defaults match the historical hard-coded delays,
+so timing changes only when the file changes. L1I hit latency stays in
+`l1i.yaml`, and AXI/DRAM latency stays in the memory configuration. The final
+report prints the active depths on its `Pipeline Depth` line.
 
 `bus/axi.yaml` sets `max_burst_beats` (16 by default, with an AXI4 range of
 1–256). Cache-line read fills use critical-word-first WRAP bursts; dirty

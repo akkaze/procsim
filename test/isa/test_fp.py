@@ -17,6 +17,7 @@ from procsim.isa.fp import (
     CANONICAL_NAN,
     FloatState,
     Fflag,
+    FpResult,
     fp_add,
     fp_classify,
     fp_compare,
@@ -70,52 +71,52 @@ class TestFloatSemantics(unittest.TestCase):
                                     (lambda: fp_div(bits(3.0), bits(2.0)), 1.5),
                                     (lambda: fp_sqrt(bits(4.0)), 2.0)):
             with self.subTest(expected=expected):
-                result, flags = operation()
-                self.assertEqual(value(result), expected)
-                self.assertEqual(flags, 0)
+                result = operation()
+                self.assertEqual(value(result.value), expected)
+                self.assertEqual(result.flags, 0)
 
     def test_inexact_results_set_nx(self):
-        for result, _ in (fp_div(bits(1.0), bits(3.0)),
-                          fp_sqrt(bits(2.0)),
-                          fp_from_int(16777217)):
-            self.assertTrue(value(result) != 0)
-        self.assertEqual(fp_div(bits(1.0), bits(3.0))[1], Fflag.NX)
-        self.assertEqual(fp_sqrt(bits(2.0))[1], Fflag.NX)
-        self.assertEqual(fp_from_int(16777217)[1], Fflag.NX)
+        for result in (fp_div(bits(1.0), bits(3.0)),
+                       fp_sqrt(bits(2.0)),
+                       fp_from_int(16777217)):
+            self.assertTrue(value(result.value) != 0)
+        self.assertEqual(fp_div(bits(1.0), bits(3.0)).flags, Fflag.NX)
+        self.assertEqual(fp_sqrt(bits(2.0)).flags, Fflag.NX)
+        self.assertEqual(fp_from_int(16777217).flags, Fflag.NX)
 
     def test_overflow_sets_of_and_nx(self):
-        result, flags = fp_mul(bits(2.0 ** 127), bits(2.0))
-        self.assertEqual(result, 0x7f800000)
-        self.assertEqual(flags, Fflag.OF | Fflag.NX)
+        result = fp_mul(bits(2.0 ** 127), bits(2.0))
+        self.assertEqual(result.value, 0x7f800000)
+        self.assertEqual(result.flags, Fflag.OF | Fflag.NX)
 
     def test_invalid_operations(self):
-        for result, flags in (
+        for result in (
                 fp_add(bits(float('inf')), bits(float('-inf'))),
                 fp_mul(bits(0.0), bits(float('inf'))),
                 fp_div(bits(0.0), bits(0.0)),
                 fp_sqrt(bits(-1.0))):
-            self.assertEqual(result, CANONICAL_NAN)
-            self.assertEqual(flags, Fflag.NV)
+            self.assertEqual(result.value, CANONICAL_NAN)
+            self.assertEqual(result.flags, Fflag.NV)
 
     def test_quiet_nan_does_not_raise_invalid(self):
-        result, flags = fp_add(0x7fc00000, bits(1.0))
-        self.assertEqual(result, CANONICAL_NAN)
-        self.assertEqual(flags, 0)
-        result, flags = fp_add(0x7f800001, bits(1.0))
-        self.assertEqual(result, CANONICAL_NAN)
-        self.assertEqual(flags, Fflag.NV)
+        result = fp_add(0x7fc00000, bits(1.0))
+        self.assertEqual(result.value, CANONICAL_NAN)
+        self.assertEqual(result.flags, 0)
+        result = fp_add(0x7f800001, bits(1.0))
+        self.assertEqual(result.value, CANONICAL_NAN)
+        self.assertEqual(result.flags, Fflag.NV)
 
     def test_divide_by_zero(self):
-        result, flags = fp_div(bits(1.0), bits(0.0))
-        self.assertEqual(result, 0x7f800000)
-        self.assertEqual(flags, Fflag.DZ)
+        result = fp_div(bits(1.0), bits(0.0))
+        self.assertEqual(result.value, 0x7f800000)
+        self.assertEqual(result.flags, Fflag.DZ)
 
     def test_subnormal_operands_are_normalized(self):
-        self.assertEqual(fp_div(0x0023b682, 0x36a80bdf)[0], 0x08599e62)
-        self.assertEqual(fp_div(bits(-(2.0 ** -140)), bits(2.0))[0],
+        self.assertEqual(fp_div(0x0023b682, 0x36a80bdf).value, 0x08599e62)
+        self.assertEqual(fp_div(bits(-(2.0 ** -140)), bits(2.0)).value,
                          bits(-(2.0 ** -141)))
-        self.assertEqual(fp_mul(bits(2.0 ** -70), bits(2.0 ** -70))[0], 512)
-        self.assertEqual(fp_add(bits(2.0 ** -149), bits(2.0 ** -149))[0],
+        self.assertEqual(fp_mul(bits(2.0 ** -70), bits(2.0 ** -70)).value, 512)
+        self.assertEqual(fp_add(bits(2.0 ** -149), bits(2.0 ** -149)).value,
                          bits(2.0 ** -148))
 
     def test_fused_multiply_add(self):
@@ -127,35 +128,35 @@ class TestFloatSemantics(unittest.TestCase):
         )
         for (negate_product, negate_addend), expected in cases:
             with self.subTest(expected=expected):
-                result, flags = fp_fma(
+                result = fp_fma(
                     bits(1.5), bits(2.25), bits(1.0),
                     negate_product=negate_product,
                     negate_addend=negate_addend)
-                self.assertEqual(value(result), expected)
-                self.assertEqual(flags, 0)
+                self.assertEqual(value(result.value), expected)
+                self.assertEqual(result.flags, 0)
 
     def test_min_max_follow_riscv_nan_and_zero_rules(self):
-        self.assertEqual(fp_min(0x7fc00000, bits(1.0))[0], bits(1.0))
-        self.assertEqual(fp_min(bits(1.0), 0x7fc00000)[0], bits(1.0))
-        self.assertEqual(fp_min(0x7f800001, bits(1.0))[1], Fflag.NV)
-        self.assertEqual(fp_min(0x7fc00000, 0x7fc00000)[0], CANONICAL_NAN)
-        self.assertEqual(fp_min(bits(-0.0), bits(0.0))[0], bits(-0.0))
-        self.assertEqual(fp_min(bits(-0.0), bits(0.0), is_max=True)[0],
+        self.assertEqual(fp_min(0x7fc00000, bits(1.0)).value, bits(1.0))
+        self.assertEqual(fp_min(bits(1.0), 0x7fc00000).value, bits(1.0))
+        self.assertEqual(fp_min(0x7f800001, bits(1.0)).flags, Fflag.NV)
+        self.assertEqual(fp_min(0x7fc00000, 0x7fc00000).value, CANONICAL_NAN)
+        self.assertEqual(fp_min(bits(-0.0), bits(0.0)).value, bits(-0.0))
+        self.assertEqual(fp_min(bits(-0.0), bits(0.0), is_max=True).value,
                          bits(0.0))
-        self.assertEqual(fp_min(bits(1.0), bits(2.0))[0], bits(1.0))
-        self.assertEqual(fp_min(bits(1.0), bits(2.0), is_max=True)[0],
+        self.assertEqual(fp_min(bits(1.0), bits(2.0)).value, bits(1.0))
+        self.assertEqual(fp_min(bits(1.0), bits(2.0), is_max=True).value,
                          bits(2.0))
 
     def test_compare(self):
         self.assertEqual(fp_compare(bits(1.0), bits(1.0), Opcode.FEQ_S),
-                         (1, Fflag(0)))
+                         FpResult(1, Fflag(0)))
         self.assertEqual(fp_compare(0x7fc00000, bits(1.0), Opcode.FEQ_S),
-                         (0, Fflag(0)))
+                         FpResult(0, Fflag(0)))
         self.assertEqual(fp_compare(0x7fc00000, bits(1.0), Opcode.FLT_S),
-                         (0, Fflag.NV))
+                         FpResult(0, Fflag.NV))
         self.assertEqual(fp_compare(bits(1.0), bits(2.0), Opcode.FLE_S),
-                         (1, Fflag(0)))
-        self.assertEqual(fp_compare(bits(-0.0), bits(0.0), Opcode.FEQ_S)[0], 1)
+                         FpResult(1, Fflag(0)))
+        self.assertEqual(fp_compare(bits(-0.0), bits(0.0), Opcode.FEQ_S).value, 1)
 
     def test_classify(self):
         cases = {
@@ -175,29 +176,30 @@ class TestFloatSemantics(unittest.TestCase):
                 self.assertEqual(fp_classify(bit_pattern), expected)
 
     def test_float_to_integer_rounding_and_saturation(self):
-        self.assertEqual(fp_to_int(bits(2.5))[0], 2)
-        self.assertEqual(fp_to_int(bits(3.5))[0], 4)
-        self.assertEqual(fp_to_int(bits(-2.5))[0], (-2) & 0xffffffff)
+        self.assertEqual(fp_to_int(bits(2.5)).value, 2)
+        self.assertEqual(fp_to_int(bits(3.5)).value, 4)
+        self.assertEqual(fp_to_int(bits(-2.5)).value, (-2) & 0xffffffff)
         self.assertEqual(fp_to_int(bits(8.4375)),
-                         (8, Fflag.NX))
-        self.assertEqual(fp_to_int(0x7fc00000), (0x7fffffff, Fflag.NV))
+                         FpResult(8, Fflag.NX))
+        self.assertEqual(fp_to_int(0x7fc00000), FpResult(0x7fffffff, Fflag.NV))
         self.assertEqual(fp_to_int(bits(float('inf'))),
-                         (0x7fffffff, Fflag.NV))
+                         FpResult(0x7fffffff, Fflag.NV))
         self.assertEqual(fp_to_int(bits(-float('inf'))),
-                         (0x80000000, Fflag.NV))
-        self.assertEqual(fp_to_int(bits(2.0 ** 31)), (0x7fffffff, Fflag.NV))
+                         FpResult(0x80000000, Fflag.NV))
+        self.assertEqual(fp_to_int(bits(2.0 ** 31)),
+                         FpResult(0x7fffffff, Fflag.NV))
         self.assertEqual(fp_to_int(bits(-(2.0 ** 31))),
-                         (0x80000000, Fflag(0)))
+                         FpResult(0x80000000, Fflag(0)))
         self.assertEqual(fp_to_int(bits(2.0 ** 32), unsigned=True),
-                         (0xffffffff, Fflag.NV))
+                         FpResult(0xffffffff, Fflag.NV))
         self.assertEqual(fp_to_int(bits(-1.5), unsigned=True),
-                         (0, Fflag.NV))
+                         FpResult(0, Fflag.NV))
 
     def test_integer_to_float(self):
-        self.assertEqual(value(fp_from_int((-3) & 0xffffffff)[0]), -3.0)
-        self.assertEqual(value(fp_from_int(0xffffffff, unsigned=True)[0]),
+        self.assertEqual(value(fp_from_int((-3) & 0xffffffff).value), -3.0)
+        self.assertEqual(value(fp_from_int(0xffffffff, unsigned=True).value),
                          4294967296.0)
-        self.assertEqual(fp_from_int(3)[1], 0)
+        self.assertEqual(fp_from_int(3).flags, 0)
 
 
 class TestFloatDecode(unittest.TestCase):

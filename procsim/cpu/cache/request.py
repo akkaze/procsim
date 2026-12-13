@@ -1,3 +1,20 @@
+from dataclasses import dataclass
+from typing import Optional
+
+
+@dataclass(frozen=True)
+class RequestId:
+    """Identity of a cache or lower-memory request.
+
+    ``source`` names the requester, ``index`` separates concurrent requests
+    from that source, and ``kind`` labels writebacks and fills.
+    """
+
+    source: str
+    index: int
+    kind: Optional[str] = None
+
+
 class CacheRequest:
     """A byte-addressed cache or lower-memory request."""
 

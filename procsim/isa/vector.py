@@ -1,3 +1,5 @@
+from dataclasses import dataclass
+
 from procsim.isa.opcode import Opcode
 
 VLEN = 128
@@ -14,6 +16,14 @@ VECTOR_ALU_OPERATIONS = {
     Opcode.VMUL_VV: lambda left, right: left * right,
     Opcode.VMUL_VX: lambda left, right: left * right,
 }
+
+
+@dataclass(frozen=True)
+class VectorConfig:
+    """A committed RVV configuration: active length plus ``vtype``."""
+
+    vl: int
+    vtype: int
 
 
 class VectorState:
@@ -44,8 +54,12 @@ class VectorState:
         self.vl = min(avl, VLMAX)
         return self.vl
 
-    def restore(self, vl, vtype):
-        self.vl = vl
-        self.vtype = vtype
+    def snapshot(self):
+        """Return the current configuration as a value."""
+        return VectorConfig(self.vl, self.vtype)
+
+    def restore(self, config):
+        self.vl = config.vl
+        self.vtype = config.vtype
         self.vsew = ELEN
         self.vlmul = 1

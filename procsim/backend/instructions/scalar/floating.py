@@ -44,6 +44,5 @@ class Floating(Instruction):
         if not self.can_dispatch():
             raise ValueError('unable to execute: operand(s) not available')
         operation = FP_OPERATIONS[self.operation]
-        value, flags = operation(self.operand_1, self.operand_2,
-                                 self.operand_3)
-        return Result(self.tag, value, flags=int(flags))
+        result = operation(self.operand_1, self.operand_2, self.operand_3)
+        return Result(self.tag, result.value, flags=int(result.flags))

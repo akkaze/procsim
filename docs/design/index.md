@@ -45,9 +45,29 @@ procsim/
 L1I/L1D 位于 `cpu/cache/`，处于 CPU 内部、AXI 之前；`memory/` 只包含
 主内存与总线时序模型。`cpu/processor.py` 只装配 CPU 本地组件并注册 CPU
 时钟域；`soc/soc.py` 拥有时钟、AXI、主内存和 TimedMemory，再在其中实例化 CPU。
-`asm/` 不依赖外部工具链，直接把 `programs/*.S` 汇编为可加载的 ELF32 文件。
+汇编由外部 `pyrvasm` 包完成，直接把 `programs/*.S` 汇编为可加载的 ELF32 文件。
 解码后的指令及执行后端统一使用 `Opcode` 枚举分派；助记符字符串仅存在于
 汇编器解析和反汇编输出边界，后端实现按 `scalar/`、`memory/`、`vector/` 分类。
+
+## 流水线阶段与深度
+
+`core/pipeline_stage.py` 中的 `PipelineStage` 是 `Clocked`、`Feedable` 和
+`Flushable` 的组合基类，不实现具体时序。Decode、ROB、保留站、LSQ 和执行
+单元均继承它；Fetch 是只产生指令、不接收上游 `feed()` 的生产者，因此只继承
+`Clocked`。具体延迟由各阶段的队列和 `DELAY` 决定：
+
+```text
+IF: Fetch(+L1I) 1 个握手周期
+ID: Decode        decode_depth 个周期（pipeline.yaml）
+EX/MEM: RS/LSQ    按 Opcode 类别选择的执行延迟（pipeline.yaml）
+WB: ROB           每周期按 width 按序提交
+```
+
+`pipeline.yaml` 中的 `decode_depth`、`alu_latency`、`branch_latency`、
+`jump_latency`、`load_store_latency`、`vector_latency`、`fp_latency`、
+`fp_div_latency` 和 `fp_sqrt_latency` 均可配置，默认值与旧版硬编码一致。
+L1I 的命中延迟仍由 `l1i.yaml` 的 `access_latency_cycles` 单独控制，DRAM
+缺失延迟由 AXI/DRAM 模型决定，二者不包含在 `pipeline.yaml` 中。
 
 ## 总体结构
 

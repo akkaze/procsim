@@ -1,7 +1,7 @@
 from procsim.core.clocked import Clocked
 from procsim.core.logging import get_logger
 from procsim.cpu.cache.mshr import MSHR
-from procsim.cpu.cache.request import CacheAccess, CacheRequest
+from procsim.cpu.cache.request import CacheAccess, CacheRequest, RequestId
 from procsim.cpu.cache.set_associative import WORD_BYTES, SetAssociativeCache
 
 log = get_logger('cache')
@@ -149,26 +149,26 @@ class L1Cache(Clocked):
         return len(self.mshrs)
 
     def _load_word(self, word_address):
-        line, offset = self.cache.get(word_address)
-        if line is None:
+        entry = self.cache.get(word_address)
+        if entry.line is None:
             # Forwarding and critical-word-first reads use architectural data
             # until the remaining WRAP beats install the complete line.
             return self.backing.read(word_address, WORD_BYTES)
-        return line.data[offset]
+        return entry.line.data[entry.offset]
 
     def _store_word(self, word_address, value):
-        line, offset = self.cache.get(word_address)
-        if line is None:
+        entry = self.cache.get(word_address)
+        if entry.line is None:
             self.backing.write(word_address, value, WORD_BYTES)
             return
-        line.data[offset] = value
-        line.dirty = True
+        entry.line.data[entry.offset] = value
+        entry.line.dirty = True
         self.backing.write(word_address, value, WORD_BYTES)
 
     def _lookup(self, access):
-        _, line, _ = self.cache.lookup(access.address)
-        if line is not None:
-            self.cache.touch(line)
+        entry = self.cache.lookup(access.address)
+        if entry.line is not None:
+            self.cache.touch(entry.line)
             self.n_hits += 1
             access.stage = 'ready'
             self.log.debug('cache.hit', uid=access.uid, address=access.address)
@@ -200,14 +200,14 @@ class L1Cache(Clocked):
         reserved_ways = {entry.victim_way for entry in self.mshrs.values()
                          if self._set_index(entry.line_address)
                          == self._set_index(line_address)}
-        victim_way, victim = self.cache.select_victim(
+        victim = self.cache.select_victim(
             line_address, reserved_ways=reserved_ways)
-        if victim_way is None:
+        if victim.way is None:
             self.n_mshr_blocked += 1
             return
 
-        self.cache.invalidate(line_address, victim_way)
-        mshr = MSHR(line_address, access.address, victim_way, victim)
+        self.cache.invalidate(line_address, victim.way)
+        mshr = MSHR(line_address, access.address, victim.way, victim.line)
         mshr.waiters.append(access.uid)
         self.mshrs[line_address] = mshr
         access.mshr = mshr
@@ -215,7 +215,7 @@ class L1Cache(Clocked):
         self.n_mshr_allocations += 1
         self.max_mshr_occupancy = max(self.max_mshr_occupancy, len(self.mshrs))
         self.log.debug('cache.mshr_allocate', uid=access.uid,
-                       line_address=line_address, victim_way=victim_way,
+                       line_address=line_address, victim_way=victim.way,
                        next_stage=mshr.stage)
 
     def _set_index(self, line_address):
@@ -265,14 +265,16 @@ class L1Cache(Clocked):
                                address=access.address)
 
     def _start_writeback(self, mshr):
-        request = CacheRequest((self.name, mshr.line_address, 'writeback'),
-                               mshr.victim.address, is_write=True)
+        request = CacheRequest(
+            RequestId(self.name, mshr.line_address, 'writeback'),
+            mshr.victim.address, is_write=True)
         if self.memory.request(request, size_bytes=self.line_size_bytes):
             mshr.line_request = request
 
     def _start_fill(self, mshr):
-        request = CacheRequest((self.name, mshr.line_address, 'fill'),
-                               mshr.critical_address, burst_type='WRAP')
+        request = CacheRequest(
+            RequestId(self.name, mshr.line_address, 'fill'),
+            mshr.critical_address, burst_type='WRAP')
         if self.memory.request(request, size_bytes=self.line_size_bytes):
             mshr.line_request = request
             self.log.debug('cache.fill_start', line_address=mshr.line_address,

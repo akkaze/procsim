@@ -10,6 +10,7 @@ from procsim.branch.dynamic.branch_history_table import BranchHistoryTable
 from procsim.branch.static.always_taken import AlwaysTaken
 from procsim.branch.static.back_taken_forward_not import BackTakenForwardNot
 from procsim.branch.static.never_taken import NeverTaken
+from procsim.core.pipeline_timing import PipelineTiming
 from procsim.cpu.cache import L1Cache
 from procsim.cpu.fp_register_file import FpRegisterFile
 from procsim.cpu.register_file import RegisterFile
@@ -58,6 +59,7 @@ class Processor:
         self.options = options or ProcessorOptions()
         self.isa = IsaSpec(self.options.isa
                            or config['cpu'].get('isa', 'rv32imfv'))
+        self.timing = PipelineTiming.from_config(config)
 
         init_values = {'x%d' % index: 0 for index in range(32)}
         self.register_file = RegisterFile(
@@ -118,12 +120,14 @@ class Processor:
             width=self._width('reorder_buffer'),
             vector_register_file=self.vector_register_file,
             fp_register_file=self.fp_register_file,
-            broadcast_bus=self.broadcast_bus)
+            broadcast_bus=self.broadcast_bus,
+            timing=self.timing)
 
         self.decode = Decode(self.reorder_buffer,
                              capacity=self._capacity('decode'),
                              width=self._width('decode'),
-                             isa=self.isa)
+                             isa=self.isa,
+                             depth=self.timing.decode_depth)
 
         self.fetch = Fetch(self.register_file,
                            backing,

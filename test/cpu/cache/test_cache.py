@@ -57,8 +57,7 @@ class TestSetAssociativeCache(unittest.TestCase):
             first = cache.install(0, 0, [1, 2, 3, 4])
             cache.install(4, 1, [5, 6, 7, 8])
             cache.touch(first)
-            way, _ = cache.select_victim(8)
-            self.assertEqual(way, expected_way)
+            self.assertEqual(cache.select_victim(8).way, expected_way)
 
 
 class TestL1Cache(unittest.TestCase):
@@ -195,7 +194,8 @@ class TestL1Cache(unittest.TestCase):
 
         expected = [str(decode_instruction(word, 4 * index))
                     for index, word in enumerate(words)]
-        self.assertEqual([food['instruction_str'] for food in decode.log], expected)
+        self.assertEqual([food.instruction_str for food in decode.log],
+                         expected)
         self.assertEqual(cache.n_misses, 1)
         self.assertEqual(cache.n_hits, len(words) - 1)
         self.assertEqual(lower.sizes, [32])

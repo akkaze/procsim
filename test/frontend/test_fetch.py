@@ -84,12 +84,12 @@ class TestFetch(unittest.TestCase):
                 while fed < len(PROGRAM):
                     fetch.tick()
                     fed = min(len(PROGRAM), fed + width)
-                    self.assertEqual([food['pc'] for food in self.decode.log],
+                    self.assertEqual([food.pc for food in self.decode.log],
                                      [4 * i for i in range(fed)])
-                    self.assertEqual([food['instruction_word']
+                    self.assertEqual([food.instruction_word
                                       for food in self.decode.log],
                                      PROGRAM[:fed])
-                    self.assertEqual([food['instruction_str']
+                    self.assertEqual([food.instruction_str
                                       for food in self.decode.log],
                                      [str(decode_instruction(word))
                                       for word in PROGRAM[:fed]])
@@ -108,13 +108,11 @@ class TestFetch(unittest.TestCase):
 
         self.assertEqual(len(self.decode.log), 1)
         food = self.decode.log[0]
-        self.assertEqual(set(food),
-                         {'instruction_str', 'instruction',
-                          'instruction_word', 'pc'})
-        self.assertEqual(food['pc'], 0)
-        self.assertEqual(food['instruction_word'], word)
-        self.assertEqual(food['instruction'].op, Opcode.ADDI)
-        self.assertEqual(food['instruction_str'], str(food['instruction']))
+        self.assertEqual(food.pc, 0)
+        self.assertEqual(food.instruction_word, word)
+        self.assertEqual(food.instruction.op, Opcode.ADDI)
+        self.assertEqual(food.instruction_str, str(food.instruction))
+        self.assertIsNone(food.branch_info)
 
     def test_width_limits_fetch_per_cycle(self):
         for width in (1, 2, 4):
@@ -147,15 +145,15 @@ class TestFetch(unittest.TestCase):
         fetch = self.make_fetch(program, predictor=AlwaysTaken(), width=1)
         fetch.tick()
 
-        self.assertEqual(self.decode.log[0]['pc'], 0)
+        self.assertEqual(self.decode.log[0].pc, 0)
         self.assertEqual(self.reg_file['pc'], 8)
-        branch_info = self.decode.log[0]['branch_info']
+        branch_info = self.decode.log[0].branch_info
         self.assertEqual(branch_info, BranchInfo(True, 8, 4, 0))
-        self.assertIs(self.decode.log[0]['instruction'].branch_info,
+        self.assertIs(self.decode.log[0].instruction.branch_info,
                       branch_info)
 
         fetch.tick()
-        self.assertEqual(self.decode.log[1]['pc'], 8)
+        self.assertEqual(self.decode.log[1].pc, 8)
         self.assertEqual(self.reg_file['pc'], 12)
 
     def test_conditional_branch_predicted_not_taken(self):
@@ -167,7 +165,7 @@ class TestFetch(unittest.TestCase):
         fetch = self.make_fetch(program, predictor=NeverTaken(), width=1)
         fetch.tick()
 
-        self.assertEqual(self.decode.log[0]['branch_info'],
+        self.assertEqual(self.decode.log[0].branch_info,
                          BranchInfo(False, 8, 4, 0))
         self.assertEqual(self.reg_file['pc'], 4)
 
@@ -182,7 +180,7 @@ class TestFetch(unittest.TestCase):
                                         predictor=AlwaysTaken(),
                                         width=1)
                 fetch.tick()
-                self.assertEqual(self.decode.log[0]['instruction'].op,
+                self.assertEqual(self.decode.log[0].instruction.op,
                                  Opcode[op.upper()])
                 self.assertEqual(self.reg_file['pc'], 8)
 
@@ -196,7 +194,7 @@ class TestFetch(unittest.TestCase):
                                 width=1)
         fetch.tick()
 
-        self.assertTrue(self.decode.log[0]['branch_info'].taken)
+        self.assertTrue(self.decode.log[0].branch_info.taken)
         self.assertEqual(self.reg_file['pc'], 0)
 
     def test_forward_branch_predicted_not_taken(self):
@@ -209,7 +207,7 @@ class TestFetch(unittest.TestCase):
                                 width=1)
         fetch.tick()
 
-        self.assertFalse(self.decode.log[0]['branch_info'].taken)
+        self.assertFalse(self.decode.log[0].branch_info.taken)
         self.assertEqual(self.reg_file['pc'], 4)
 
     def test_jal_sets_pc(self):
@@ -221,8 +219,8 @@ class TestFetch(unittest.TestCase):
         fetch = self.make_fetch(program, width=1)
         fetch.tick()
 
-        self.assertEqual(self.decode.log[0]['instruction'].op, Opcode.JAL)
-        self.assertNotIn('branch_info', self.decode.log[0])
+        self.assertEqual(self.decode.log[0].instruction.op, Opcode.JAL)
+        self.assertIsNone(self.decode.log[0].branch_info)
         self.assertEqual(self.reg_file['pc'], 12)
 
     def test_backward_jal_sets_pc(self):
@@ -245,7 +243,7 @@ class TestFetch(unittest.TestCase):
         fetch.tick()
 
         self.assertEqual(len(self.decode.log), 1)
-        self.assertEqual(self.decode.log[0]['instruction'].op, Opcode.JALR)
+        self.assertEqual(self.decode.log[0].instruction.op, Opcode.JALR)
         self.assertTrue(fetch.stalled)
         self.assertEqual(self.reg_file['pc'], 0,
                          'The jalr target is not known during fetch')
@@ -269,7 +267,7 @@ class TestFetch(unittest.TestCase):
         # The ReorderBuffer redirects the PC when the jalr commits.
         self.reg_file['pc'] = 4
         fetch.tick()
-        self.assertEqual(self.decode.log[1]['pc'], 4)
+        self.assertEqual(self.decode.log[1].pc, 4)
 
     def test_halts_stall_fetch(self):
         for word in (EBREAK_WORD, ECALL_WORD):
@@ -308,13 +306,13 @@ class TestFetch(unittest.TestCase):
         self.reg_file['pc'] = 0
         fetch.tick()
 
-        self.assertEqual([food['pc'] for food in self.decode.log],
+        self.assertEqual([food.pc for food in self.decode.log],
                          [0, 4, 8, 12])
         self.assertEqual(cache.requested, [0, 4, 8, 12])
         self.assertEqual(cache.reads, [0, 4, 8, 12])
 
         fetch.tick()
-        self.assertEqual(self.decode.log[-1]['pc'], 16)
+        self.assertEqual(self.decode.log[-1].pc, 16)
         self.assertTrue(fetch.stalled)
 
     def test_cached_fetch_waits_for_the_cache(self):
@@ -335,7 +333,7 @@ class TestFetch(unittest.TestCase):
             if len(self.decode.log) == len(PROGRAM):
                 break
 
-        self.assertEqual([food['pc'] for food in self.decode.log],
+        self.assertEqual([food.pc for food in self.decode.log],
                          [0, 4, 8, 12, 16])
 
     def test_cached_fetch_waits_while_cache_is_busy(self):
@@ -354,7 +352,7 @@ class TestFetch(unittest.TestCase):
 
         cache.blocked = False
         fetch.tick()
-        self.assertEqual([food['pc'] for food in self.decode.log], [0])
+        self.assertEqual([food.pc for food in self.decode.log], [0])
 
     def test_flush_discards_pending_cache_request(self):
         memory = SparseMemory()
@@ -374,7 +372,7 @@ class TestFetch(unittest.TestCase):
             if self.decode.log:
                 break
 
-        self.assertEqual([food['pc'] for food in self.decode.log], [0])
+        self.assertEqual([food.pc for food in self.decode.log], [0])
         self.assertEqual(cache.requested, [0, 0],
                          'The discarded word must be requested again')
         self.assertEqual(self.reg_file['pc'], 4)

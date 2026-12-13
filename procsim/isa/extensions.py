@@ -1,4 +1,5 @@
 from enum import IntFlag
+from typing import NamedTuple
 
 from procsim.isa.opcode import FP_INSTRUCTIONS, VECTOR_INSTRUCTIONS, Opcode
 
@@ -12,22 +13,38 @@ class Extension(IntFlag):
     V = 1 << 3
 
 
+class _LetterExtension(NamedTuple):
+    """One ISA-string letter and the extension group it selects."""
+
+    letter: str
+    extension: Extension
+
+
+class _OpcodeExtensions(NamedTuple):
+    """The extension group that owns a set of opcodes."""
+
+    extension: Extension
+    opcodes: frozenset
+
+
 _EXTENSION_BY_LETTER = {
     'i': Extension.I,
     'm': Extension.M,
     'f': Extension.F,
     'v': Extension.V,
 }
-_LETTER_EXTENSIONS = tuple(_EXTENSION_BY_LETTER.items())
+_LETTER_EXTENSIONS = tuple(
+    _LetterExtension(letter, extension)
+    for letter, extension in _EXTENSION_BY_LETTER.items())
 
 M_ALU = frozenset((
     Opcode.MUL, Opcode.MULH, Opcode.MULHSU, Opcode.MULHU,
     Opcode.DIV, Opcode.DIVU, Opcode.REM, Opcode.REMU,
 ))
 _OPCODE_EXTENSIONS = (
-    (Extension.M, M_ALU),
-    (Extension.F, FP_INSTRUCTIONS),
-    (Extension.V, VECTOR_INSTRUCTIONS),
+    _OpcodeExtensions(Extension.M, M_ALU),
+    _OpcodeExtensions(Extension.F, FP_INSTRUCTIONS),
+    _OpcodeExtensions(Extension.V, VECTOR_INSTRUCTIONS),
 )
 
 
@@ -64,9 +81,9 @@ class IsaSpec:
         return bool(self.extensions & extension)
 
     def required(self, opcode):
-        for extension, opcodes in _OPCODE_EXTENSIONS:
-            if opcode in opcodes:
-                return extension
+        for group in _OPCODE_EXTENSIONS:
+            if opcode in group.opcodes:
+                return group.extension
         return Extension.I
 
     def supports(self, opcode):
@@ -80,8 +97,8 @@ class IsaSpec:
                 'ISA is %s' % (extension.name, self))
 
     def __str__(self):
-        letters = ''.join(letter for letter, extension in _LETTER_EXTENSIONS
-                          if self.enabled(extension))
+        letters = ''.join(entry.letter for entry in _LETTER_EXTENSIONS
+                          if self.enabled(entry.extension))
         return 'rv32' + letters
 
     def __repr__(self):

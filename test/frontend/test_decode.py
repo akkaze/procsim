@@ -2,6 +2,7 @@ import unittest
 
 from procsim.branch.branch_info import BranchInfo
 from procsim.frontend.decode import Decode
+from procsim.frontend.instruction import FetchedInstruction
 from procsim.isa.decoder import decode_instruction
 from procsim.isa.opcode import Opcode
 from test.frontend.utils import (EBREAK_WORD, ECALL_WORD, FENCE_WORD,
@@ -9,9 +10,9 @@ from test.frontend.utils import (EBREAK_WORD, ECALL_WORD, FENCE_WORD,
                                   encode_j, encode_r, encode_s, encode_u)
 
 
-def food(word, pc=0, text='instruction'):
-    """Build a Fetch food dict for the given instruction word."""
-    return {'instruction_str': text, 'instruction_word': word, 'pc': pc}
+def food(word, pc=0):
+    """Build a fetched instruction record for the given instruction word."""
+    return FetchedInstruction(pc=pc, instruction_word=word)
 
 
 class TestDecodeInstruction(unittest.TestCase):
@@ -206,20 +207,18 @@ class TestDecode(unittest.TestCase):
 
     def test_pre_decoded_instruction_is_preferred(self):
         instruction = decode_instruction(encode_i(1, 2, 5, 0))
-        self.unit.feed({'instruction_str': str(instruction),
-                        'instruction': instruction,
-                        'instruction_word': 0xffffffff,
-                        'pc': 0})
+        self.unit.feed(FetchedInstruction(pc=0,
+                                          instruction_word=0xffffffff,
+                                          instruction=instruction))
         self.unit.tick()
         self.unit.tick()
         self.assertIs(self.rob.log[0], instruction)
 
     def test_branch_info_is_attached(self):
         branch_info = BranchInfo(True, 8, 4, 0)
-        self.unit.feed({'instruction_str': 'beq',
-                        'instruction_word': encode_b(1, 2, 8, 0),
-                        'pc': 0,
-                        'branch_info': branch_info})
+        self.unit.feed(FetchedInstruction(pc=0,
+                                          instruction_word=encode_b(1, 2, 8, 0),
+                                          branch_info=branch_info))
         self.unit.tick()
         self.unit.tick()
         self.assertIs(self.rob.log[0].branch_info, branch_info)

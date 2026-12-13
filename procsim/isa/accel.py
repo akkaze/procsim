@@ -11,7 +11,6 @@ except ImportError:  # pragma: no cover - optional native module
 LUI = 0
 AUIPC = 1
 
-ERR_NONE = 0
 ERR_COMPRESSED = 1
 ERR_UNSUPPORTED_VECTOR = 2
 ERR_MASKED_VECTOR = 3
@@ -27,10 +26,6 @@ OPCODES = tuple(Opcode)
 
 available = (_native is not None
              and not os.environ.get('PROCSIM_NO_ACCEL'))
-
-
-def _register(value):
-    return None if value < 0 else value
 
 
 def _message(error, word, pc):
@@ -55,18 +50,19 @@ def _message(error, word, pc):
 
 def decode(word, pc):
     """Decode with the Rust kernel, raising the same errors as Python."""
-    op, rd, rs1, rs2, rs3, imm, vtype, error = _native.decode(word)
-    if error != ERR_NONE:
-        raise ValueError(_message(error, word, pc))
-    if op in (LUI, AUIPC) and imm < 0:
+    decoded = _native.decode(word)
+    if decoded.error is not None:
+        raise ValueError(_message(decoded.error, word, pc))
+    imm = decoded.imm
+    if decoded.op in (LUI, AUIPC) and imm < 0:
         imm += 1 << 32
     return RiscvInstruction(
-        OPCODES[op], pc,
-        rd=_register(rd),
-        rs1=_register(rs1),
-        rs2=_register(rs2),
-        rs3=_register(rs3),
+        OPCODES[decoded.op], pc,
+        rd=decoded.rd,
+        rs1=decoded.rs1,
+        rs2=decoded.rs2,
+        rs3=decoded.rs3,
         imm=imm,
         raw=word,
-        vtype=_register(vtype),
+        vtype=decoded.vtype,
     )

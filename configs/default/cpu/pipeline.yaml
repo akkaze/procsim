@@ -1,0 +1,10 @@
+frequency_mhz: 2000.0
+decode_depth: 1
+alu_latency: 2
+branch_latency: 2
+jump_latency: 1
+load_store_latency: 4
+vector_latency: 3
+fp_latency: 4
+fp_div_latency: 10
+fp_sqrt_latency: 14
