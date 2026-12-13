@@ -1,0 +1,13 @@
+frequency_mhz: 1200.48
+data_rate_mtps: 2400
+channels: 1
+access_size_bytes: 8
+org_preset: DDR4_8Gb_x8
+timing_preset: DDR4_2400R
+rank: 1
+read_buffer_size: 64
+write_buffer_size: 64
+scheduler: FRFCFS
+refresh_manager: AllBank
+row_policy: Open
+address_mapper: RoBaRaCoCh

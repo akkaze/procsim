@@ -1,0 +1,286 @@
+from procsim.core.clocked import Clocked
+from procsim.core.logging import get_logger
+from procsim.cpu.cache.mshr import MSHR
+from procsim.cpu.cache.request import CacheAccess, CacheRequest
+from procsim.cpu.cache.set_associative import WORD_BYTES, SetAssociativeCache
+
+log = get_logger('cache')
+
+
+class L1Cache(Clocked):
+    """Non-blocking write-allocate L1 with finite MSHRs and WRAP fills."""
+
+    is_timed = True
+
+    def __init__(self, name, config, backing, memory, clock, read_only=False):
+        self.name = name
+        self.log = log.bind(cache=name)
+        self.backing = backing
+        self.memory = memory
+        self.clock = clock
+        self.read_only = read_only
+        self.word_size_bytes = WORD_BYTES
+        self.cache = SetAssociativeCache(config, self.word_size_bytes)
+        self.line_size_bytes = self.cache.words_per_line * self.word_size_bytes
+        self.access_latency = config['access_latency_cycles']
+        self.mshr_capacity = config.get('mshr_entries', 1)
+        if self.access_latency < 0:
+            raise ValueError('cache access_latency_cycles must be >= 0')
+        if self.mshr_capacity < 1:
+            raise ValueError('cache mshr_entries must be >= 1')
+        if not read_only and config['write_policy'] != 'write_back':
+            raise ValueError('L1 data cache write_policy must be write_back')
+
+        self.accesses = {}
+        self.mshrs = {}
+        self.issue_cycles = {}
+        self.n_accesses = 0
+        self.n_loads = 0
+        self.n_stores = 0
+        self.n_hits = 0
+        self.n_misses = 0
+        self.n_writebacks = 0
+        self.n_mshr_allocations = 0
+        self.n_mshr_merges = 0
+        self.n_mshr_blocked = 0
+        self.max_mshr_occupancy = 0
+        self.total_latency_cpu_cycles = 0
+
+    def __len__(self):
+        return len(self.backing)
+
+    def read(self, address, size=WORD_BYTES):
+        """Return size bytes at a byte address after its critical beat arrives."""
+        word_address = address - address % WORD_BYTES
+        word = self._load_word(word_address)
+        offset = address % WORD_BYTES
+        if offset + size <= WORD_BYTES:
+            return (word >> (8 * offset)) & ((1 << (8 * size)) - 1)
+        high = self._load_word(word_address + WORD_BYTES)
+        return ((word >> (8 * offset)) | (high << (8 * (WORD_BYTES - offset)))) \
+            & ((1 << (8 * size)) - 1)
+
+    def write(self, address, value, size=WORD_BYTES):
+        """Write the low size bytes of value; accesses may span two words."""
+        if self.read_only:
+            raise TypeError('instruction cache is read-only')
+        word_address = address - address % WORD_BYTES
+        offset = address % WORD_BYTES
+        if offset + size <= WORD_BYTES:
+            mask = ((1 << (8 * size)) - 1) << (8 * offset)
+            word = (self._load_word(word_address) & ~mask) | ((value << (8 * offset)) & mask)
+            self._store_word(word_address, word)
+            return
+        low_bits = 8 * (WORD_BYTES - offset)
+        low_mask = (1 << low_bits) - 1
+        low = (self._load_word(word_address) & ~(low_mask << (8 * offset))) \
+            | ((value & low_mask) << (8 * offset))
+        self._store_word(word_address, low)
+        high_bits = 8 * size - low_bits
+        high = value >> low_bits
+        high_mask = (1 << high_bits) - 1
+        next = (self._load_word(word_address + WORD_BYTES) & ~high_mask) | (high & high_mask)
+        self._store_word(word_address + WORD_BYTES, next)
+
+    def request(self, instruction):
+        if instruction.uid in self.accesses:
+            self.log.debug('cache.request_blocked', uid=instruction.uid,
+                           address=instruction.address)
+            return False
+        if self.read_only and instruction.is_write:
+            raise ValueError('instruction cache cannot accept writes')
+        if not 0 <= instruction.address < len(self.backing):
+            raise IndexError('cache address %r out of range' % instruction.address)
+
+        access = CacheAccess(instruction, self.access_latency)
+        self.accesses[access.uid] = access
+        self.issue_cycles[access.uid] = self.clock.n_ticks
+        self.n_accesses += 1
+        if access.is_write:
+            self.n_stores += 1
+        else:
+            self.n_loads += 1
+        self.log.debug('cache.request',
+                       uid=access.uid,
+                       address=access.address,
+                       write=access.is_write,
+                       access_latency=self.access_latency)
+        if self.access_latency == 0:
+            self._lookup(access)
+        return True
+
+    def complete(self, instruction):
+        access = self.accesses.get(instruction.uid)
+        if access is None or access.stage != 'ready':
+            return False
+        self.total_latency_cpu_cycles += (
+            self.clock.n_ticks - self.issue_cycles.pop(access.uid))
+        del self.accesses[access.uid]
+        self.log.debug('cache.complete', uid=access.uid, address=access.address)
+        return True
+
+    def operate(self):
+        for access in list(self.accesses.values()):
+            if access.stage == 'lookup':
+                access.remaining_latency -= 1
+                if access.remaining_latency <= 0:
+                    self._lookup(access)
+            elif access.stage == 'miss_wait':
+                self._track_miss(access)
+
+        for mshr in list(self.mshrs.values()):
+            self._operate_mshr(mshr)
+
+    def trigger(self):
+        pass
+
+    @property
+    def hit_rate(self):
+        return self.n_hits / self.n_accesses if self.n_accesses else 0.0
+
+    @property
+    def average_latency_cpu_cycles(self):
+        outstanding = len(self.issue_cycles)
+        count = self.n_accesses - outstanding
+        return self.total_latency_cpu_cycles / count if count else 0.0
+
+    @property
+    def mshr_occupancy(self):
+        return len(self.mshrs)
+
+    def _load_word(self, word_address):
+        line, offset = self.cache.get(word_address)
+        if line is None:
+            # Forwarding and critical-word-first reads use architectural data
+            # until the remaining WRAP beats install the complete line.
+            return self.backing.read(word_address, WORD_BYTES)
+        return line.data[offset]
+
+    def _store_word(self, word_address, value):
+        line, offset = self.cache.get(word_address)
+        if line is None:
+            self.backing.write(word_address, value, WORD_BYTES)
+            return
+        line.data[offset] = value
+        line.dirty = True
+        self.backing.write(word_address, value, WORD_BYTES)
+
+    def _lookup(self, access):
+        _, line, _ = self.cache.lookup(access.address)
+        if line is not None:
+            self.cache.touch(line)
+            self.n_hits += 1
+            access.stage = 'ready'
+            self.log.debug('cache.hit', uid=access.uid, address=access.address)
+            return
+
+        self.n_misses += 1
+        access.line_address = self.cache.line_address(access.address)
+        access.stage = 'miss_wait'
+        self.log.debug('cache.miss', uid=access.uid, address=access.address,
+                       line_address=access.line_address)
+        self._track_miss(access)
+
+    def _track_miss(self, access):
+        line_address = access.line_address
+        mshr = self.mshrs.get(line_address)
+        if mshr is not None:
+            if access.uid not in mshr.waiters:
+                mshr.waiters.append(access.uid)
+                self.n_mshr_merges += 1
+            access.mshr = mshr
+            access.stage = 'waiting'
+            self.log.debug('cache.mshr_merge', uid=access.uid,
+                           line_address=line_address)
+            return
+
+        if len(self.mshrs) >= self.mshr_capacity:
+            self.n_mshr_blocked += 1
+            return
+        reserved_ways = {entry.victim_way for entry in self.mshrs.values()
+                         if self._set_index(entry.line_address)
+                         == self._set_index(line_address)}
+        victim_way, victim = self.cache.select_victim(
+            line_address, reserved_ways=reserved_ways)
+        if victim_way is None:
+            self.n_mshr_blocked += 1
+            return
+
+        self.cache.invalidate(line_address, victim_way)
+        mshr = MSHR(line_address, access.address, victim_way, victim)
+        mshr.waiters.append(access.uid)
+        self.mshrs[line_address] = mshr
+        access.mshr = mshr
+        access.stage = 'waiting'
+        self.n_mshr_allocations += 1
+        self.max_mshr_occupancy = max(self.max_mshr_occupancy, len(self.mshrs))
+        self.log.debug('cache.mshr_allocate', uid=access.uid,
+                       line_address=line_address, victim_way=victim_way,
+                       next_stage=mshr.stage)
+
+    def _set_index(self, line_address):
+        return (line_address // self.line_size_bytes) % self.cache.n_sets
+
+    def _operate_mshr(self, mshr):
+        if mshr.stage == 'writeback':
+            if mshr.line_request is None:
+                self._start_writeback(mshr)
+                return
+            if not self.memory.complete(mshr.line_request):
+                return
+            self.n_writebacks += 1
+            mshr.line_request = None
+            mshr.stage = 'fill'
+            self.log.debug('cache.writeback_complete',
+                           line_address=mshr.line_address,
+                           address=mshr.victim.address)
+            return
+
+        if mshr.line_request is None:
+            self._start_fill(mshr)
+            return
+        self._release_critical_loads(mshr)
+        if not self.memory.complete(mshr.line_request):
+            return
+
+        data = self._line_data(mshr.line_address)
+        self.cache.install(mshr.line_address, mshr.victim_way, data)
+        mshr.line_request = None
+        for uid in mshr.waiters:
+            access = self.accesses.get(uid)
+            if access is not None:
+                access.stage = 'ready'
+        del self.mshrs[mshr.line_address]
+        self.log.debug('cache.fill_complete', line_address=mshr.line_address,
+                       merged=len(mshr.waiters))
+
+    def _release_critical_loads(self, mshr):
+        for uid in mshr.waiters:
+            access = self.accesses.get(uid)
+            if access is None or access.stage == 'ready' or access.is_write:
+                continue
+            if self.memory.beat_complete(mshr.line_request, access.address):
+                access.stage = 'ready'
+                self.log.debug('cache.critical_beat_complete', uid=uid,
+                               address=access.address)
+
+    def _start_writeback(self, mshr):
+        request = CacheRequest((self.name, mshr.line_address, 'writeback'),
+                               mshr.victim.address, is_write=True)
+        if self.memory.request(request, size_bytes=self.line_size_bytes):
+            mshr.line_request = request
+
+    def _start_fill(self, mshr):
+        request = CacheRequest((self.name, mshr.line_address, 'fill'),
+                               mshr.critical_address, burst_type='WRAP')
+        if self.memory.request(request, size_bytes=self.line_size_bytes):
+            mshr.line_request = request
+            self.log.debug('cache.fill_start', line_address=mshr.line_address,
+                           critical_address=mshr.critical_address,
+                           burst_type=request.burst_type)
+
+    def _line_data(self, address):
+        line_address = self.cache.line_address(address)
+        return [self.backing.read(line_address + offset * self.word_size_bytes,
+                                  self.word_size_bytes)
+                for offset in range(self.cache.words_per_line)]

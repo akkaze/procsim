@@ -1,0 +1,8 @@
+frequency_mhz: 2000.0
+size_bytes: 4096
+line_size_bytes: 32
+associativity: 4
+access_latency_cycles: 1
+mshr_entries: 4
+replacement_policy: lru
+write_policy: write_back

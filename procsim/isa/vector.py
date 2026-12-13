@@ -1,0 +1,51 @@
+from procsim.isa.opcode import Opcode
+
+VLEN = 128
+ELEN = 32
+VLMAX = VLEN // ELEN
+
+VECTOR_ALU_OPERATIONS = {
+    Opcode.VADD_VV: lambda left, right: left + right,
+    Opcode.VADD_VX: lambda left, right: left + right,
+    Opcode.VADD_VI: lambda left, right: left + right,
+    Opcode.VSUB_VV: lambda left, right: left - right,
+    Opcode.VSUB_VX: lambda left, right: left - right,
+    Opcode.VSUB_VI: lambda left, right: left - right,
+    Opcode.VMUL_VV: lambda left, right: left * right,
+    Opcode.VMUL_VX: lambda left, right: left * right,
+}
+
+
+class VectorState:
+    """Architectural RVV configuration for the implemented e32,m1 subset."""
+
+    def __init__(self):
+        self.vlen = VLEN
+        self.elen = ELEN
+        self.vl = 0
+        self.vtype = 0
+        self.vsew = ELEN
+        self.vlmul = 1
+
+    def configure(self, vtype, avl):
+        """Apply vtype/AVL and return the new vl."""
+        vtype &= 0x7ff
+        vsew = (vtype >> 3) & 0x7
+        vlmul = vtype & 0x7
+        if vsew != 2:
+            raise ValueError('only e32 vector elements are supported')
+        if vlmul != 0:
+            raise ValueError('only LMUL=1 is supported')
+        if avl is None or avl < 0:
+            avl = VLMAX
+        self.vtype = vtype
+        self.vsew = ELEN
+        self.vlmul = 1
+        self.vl = min(avl, VLMAX)
+        return self.vl
+
+    def restore(self, vl, vtype):
+        self.vl = vl
+        self.vtype = vtype
+        self.vsew = ELEN
+        self.vlmul = 1

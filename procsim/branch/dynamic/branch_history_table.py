@@ -1,6 +1,5 @@
 from collections import defaultdict
 
-from procsim.branch.branch_info import BranchInfo
 from procsim.branch.predictor import Predictor
 
 class BranchHistoryTable(Predictor):
@@ -20,13 +19,10 @@ class BranchHistoryTable(Predictor):
         self.n_prediction_bits = n_prediction_bits
         self.history_table = defaultdict(lambda: 2**(n_prediction_bits - 1))
 
-    def predict(self, program_counter, instruction_str):
-        blth = self._parse_conditional(instruction_str)
-
-        counter = self.history_table[program_counter % self.n_entries]
+    def predict(self, instruction):
+        counter = self.history_table[instruction.pc % self.n_entries]
         taken = counter >= 2**(self.n_prediction_bits - 1)
-
-        return BranchInfo(taken, blth.imm, program_counter + 1, program_counter)
+        return self._branch_info(instruction, taken)
 
     def receive(self, addr, taken):
         idx = addr % self.n_entries

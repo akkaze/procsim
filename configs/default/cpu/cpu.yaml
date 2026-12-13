@@ -1,0 +1,11 @@
+frequency_mhz: 2000.0
+isa: rv32imfv
+superscalar_width: 4
+capacity: 32
+n_integer_units: 4
+n_branch_units: 1
+n_vector_units: 1
+n_fp_units: 1
+branch_predictor:
+  n_entries: 256
+  n_prediction_bits: 2

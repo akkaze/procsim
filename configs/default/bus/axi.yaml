@@ -1,0 +1,8 @@
+frequency_mhz: 1000.0
+protocol: AXI4
+address_width_bits: 64
+data_width_bits: 64
+max_outstanding_requests: 16
+max_burst_beats: 16
+request_latency_cycles: 1
+response_latency_cycles: 1

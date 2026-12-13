@@ -1,0 +1,97 @@
+from procsim.cpu.cache.line import CacheLine
+
+WORD_BYTES = 4
+
+
+class SetAssociativeCache:
+    """Cache organization and LRU/MRU replacement, without timing."""
+
+    def __init__(self, config, word_size_bytes=WORD_BYTES):
+        size_bytes = config['size_bytes']
+        line_size_bytes = config['line_size_bytes']
+        associativity = config['associativity']
+        if min(size_bytes, line_size_bytes, associativity, word_size_bytes) < 1:
+            raise ValueError('cache sizes and associativity must be >= 1')
+        if line_size_bytes % word_size_bytes != 0:
+            raise ValueError('cache line size must be a multiple of the word size')
+        if size_bytes % line_size_bytes != 0:
+            raise ValueError('cache size must be a multiple of the line size')
+        if line_size_bytes % WORD_BYTES != 0:
+            raise ValueError('cache line size must be a multiple of 4 bytes')
+
+        self.word_size_bytes = word_size_bytes
+        self.words_per_line = line_size_bytes // word_size_bytes
+        n_lines = size_bytes // line_size_bytes
+        if n_lines % associativity != 0:
+            raise ValueError('cache line count must be divisible by associativity')
+        self.n_sets = n_lines // associativity
+        if not _is_power_of_two(self.words_per_line) or not _is_power_of_two(self.n_sets):
+            raise ValueError('cache words per line and set count must be powers of two')
+
+        self.associativity = associativity
+        self.replacement_policy = config['replacement_policy']
+        if self.replacement_policy not in ('lru', 'mru'):
+            raise ValueError('cache replacement_policy must be lru or mru')
+        self.sets = [[None] * associativity for _ in range(self.n_sets)]
+        self.time = 0
+
+    def lookup(self, address):
+        index, tag, offset = self._split(address)
+        for way, line in enumerate(self.sets[index]):
+            if line is not None and line.tag == tag:
+                return way, line, offset
+        return None, None, offset
+
+    def touch(self, line):
+        self.time += 1
+        line.last_used = self.time
+
+    def select_victim(self, address, reserved_ways=()):
+        index, _, _ = self._split(address)
+        lines = self.sets[index]
+        available = [way for way in range(self.associativity)
+                     if way not in reserved_ways]
+        if not available:
+            return None, None
+        for way in available:
+            if lines[way] is None:
+                return way, None
+        if self.replacement_policy == 'mru':
+            way = max(available, key=lambda item: lines[item].last_used)
+        else:
+            way = min(available, key=lambda item: lines[item].last_used)
+        return way, lines[way]
+
+    def invalidate(self, address, way):
+        index, _, _ = self._split(address)
+        line = self.sets[index][way]
+        self.sets[index][way] = None
+        return line
+
+    def install(self, address, way, data):
+        index, tag, _ = self._split(address)
+        line_address = self.line_address(address)
+        line = CacheLine(line_address, tag, data, self.time + 1)
+        self.time += 1
+        self.sets[index][way] = line
+        return line
+
+    def get(self, address):
+        _, line, offset = self.lookup(address)
+        return line, offset
+
+    def line_address(self, address):
+        word = address // self.word_size_bytes
+        return word // self.words_per_line * self.words_per_line * self.word_size_bytes
+
+    def _split(self, address):
+        word = address // self.word_size_bytes
+        line_number = word // self.words_per_line
+        index = line_number % self.n_sets
+        tag = line_number // self.n_sets
+        offset = word % self.words_per_line
+        return index, tag, offset
+
+
+def _is_power_of_two(value):
+    return value > 0 and value & (value - 1) == 0

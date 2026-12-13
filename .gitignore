@@ -99,3 +99,7 @@ ENV/
 
 # mypy
 .mypy_cache/
+
+# Generated example executables and decoded listings
+programs/*.elf
+programs/*.disasm

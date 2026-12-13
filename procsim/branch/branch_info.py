@@ -2,12 +2,11 @@ class BranchInfo:
     """Information about a conditional branch instruction.
 
     Attributes:
-        taken: Bool - True if conditional branch was taken by the Fetch unit.
-        taken_addr: Address of next instruction to fetch if the conditional
-            branch instruction was to be taken.
-        not_taken_addr: Address of next instruction to fetch if the conditional
-            branch instruction was not to be taken.
+        taken: True if the branch was predicted taken by the Fetch unit.
+        taken_addr: Address of the next instruction if the branch is taken.
+        not_taken_addr: Address of the next instruction if it is not taken.
         addr: Address of the conditional branch instruction.
+        actually_taken: Resolved outcome, set by the executing branch unit.
     """
 
     def __init__(self, taken, taken_addr, not_taken_addr, addr):
@@ -15,6 +14,7 @@ class BranchInfo:
         self.taken_addr = taken_addr
         self.not_taken_addr = not_taken_addr
         self.addr = addr
+        self.actually_taken = None
 
     def __repr__(self):
         return '%s(%r, %r, %r, %r)' % (type(self).__name__,

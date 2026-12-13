@@ -1,0 +1,4 @@
+frequency_mhz: 2000.0
+n_banks: 4
+read_ports: 3
+write_ports: 1

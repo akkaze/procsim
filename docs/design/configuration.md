@@ -1,0 +1,99 @@
+# 配置组织与多时钟调度
+
+## 配置组织
+
+默认配置根目录为 `configs/default`：
+
+```text
+configs/default/
+├── cpu/
+│   ├── cpu.yaml
+│   ├── l1i.yaml
+│   ├── l1d.yaml
+│   ├── fetch.yaml
+│   ├── decode.yaml
+│   ├── register_file.yaml
+│   ├── reservation_station.yaml
+│   ├── integer_unit.yaml
+│   ├── branch_unit.yaml
+│   ├── load_store_queue.yaml
+│   └── reorder_buffer.yaml
+├── bus/
+│   └── axi.yaml
+└── mem/
+    └── dram.yaml
+```
+
+配置文件按功能命名，而不是按实现库命名。例如 DRAM 配置使用 `dram.yaml`，Ramulator2 只是当前实现。
+
+`procsim.config.load_config()` 依次读取 `cpu`、`bus`、`mem` 目录中的所有 YAML 文件，以文件主干名作为组件键。所有 `frequency_mhz` 必须是正数。
+
+可通过以下参数选择另一套配置：
+
+```sh
+python3.12 -m procsim programs/fib.elf --config configs/default
+```
+
+新配置集必须具有相同的 `cpu`、`bus`、`mem` 目录结构。
+
+### 默认频率
+
+| 组件 | 默认频率 | 说明 |
+|---|---:|---|
+| CPU 顶层 | 2000 MHz | CPU cycle 与 IPC 的基准 |
+| L1I/L1D | 2000 MHz | 默认与 CPU 同频，可分别覆盖 |
+| Fetch/Decode/RS/ROB/LSQ | 2000 MHz | 默认与 CPU 同频，可分别覆盖 |
+| RegisterFile | 2000 MHz | 定义端口释放和仲裁周期 |
+| IntegerUnit/BranchUnit/VectorUnit/FPUnit | 2000 MHz | 每个执行单元使用对应组件频率 |
+| AXI4 | 1000 MHz | CPU:AXI 默认时钟比为 2:1 |
+| DDR4 | 1200.48 MHz | 对应约 833 ps 的 DRAM 时钟周期 |
+| DDR4 数据速率 | 2400 MT/s | 由 `DDR4_2400R` 时序预设决定 |
+
+Ramulator2 返回实际 `tCK`。初始化时将其换算为频率并与 `dram.yaml` 比较，误差超过 1% 会终止模拟，避免配置频率与器件时序表不一致。
+
+### CPU 参数
+
+`cpu.yaml` 定义全局默认宽度、容量、执行单元数量、启用的 ISA 扩展和分支预测器。各组件 YAML 可分别定义宽度和容量。
+
+`cpu.yaml` 的 `isa` 字段采用 Spike 风格字符串（默认 `rv32imfv`），按 i/m/f/v 选择启用的扩展组；未实现的扩展字母在启动时直接报错，禁用组的指令在取指/解码阶段按非法指令拒绝。`--isa`、`--superscalar-width`、`--capacity`、`--n-integer-units` 和 `--n-branch-units` 优先于配置文件。
+
+多 Bank RegisterFile 的专用配置和仲裁语义见 [register_file.md](register_file.md)。
+
+## 多时钟调度
+
+### 时间单位
+
+`Clock` 使用整数飞秒作为全局时间单位：
+
+```text
+component_period_fs = round(1,000,000,000 / frequency_mhz)
+```
+
+CPU 每次调用 `Clock.tick()` 前进一个 CPU 周期。`Clock.n_ticks` 只统计这一 CPU 周期数，不统计 AXI 或 DRAM 的 tick 数。
+
+### 调度算法
+
+每个注册组件维护：
+
+- 时钟周期 `period`；
+- 下一个时钟沿 `next_edge`。
+
+一次 CPU tick 的目标时间为：
+
+```text
+target = current_time + cpu_period
+```
+
+调度器执行所有满足 `next_edge < target` 的事件。位于 CPU 周期结束边界上的事件留到下一次 CPU tick，防止同一个 CPU 周期被重复执行。
+
+同一时刻有多个组件到期时：
+
+1. 先调用所有到期组件的 `operate()`；
+2. 再调用所有到期组件的 `trigger()`；
+3. 推进这些组件的 `next_edge`。
+
+这保留了原模拟器的两阶段提交语义，同时允许不同频率组件在同一个全局时间轴上运行。
+
+### 注册顺序
+
+AXI 先于 MainMemory 注册，MainMemory 在自己的时钟沿内部推进 Ramulator2。二者在同一时刻到期时，AXI 先处理请求和响应，DRAM 随后 tick 并产生新完成事件。因此新的 DRAM 完成事件从后续 AXI 时钟沿开始响应延迟，不会在同一个事件中被无条件提前返回。

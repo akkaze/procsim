@@ -1,13 +1,15 @@
 import abc
 
-from procsim.front_end.instructions.blth import Blth
+from procsim.branch.branch_info import BranchInfo
+from procsim.isa.scalar import UINT32_MASK
+
 
 class Predictor(abc.ABC):
     """A Predictor predicts the result of a conditional branch instruction."""
 
     @abc.abstractmethod
-    def predict(self, program_counter, instruction_str):
-        """Return BranchInfo about the branch."""
+    def predict(self, instruction):
+        """Return BranchInfo for the conditional branch instruction."""
         pass
 
     @abc.abstractmethod
@@ -15,9 +17,8 @@ class Predictor(abc.ABC):
         """Receive information whether the branch at addr was taken or not."""
         pass
 
-    def _parse_conditional(self, instruction_str):
-        """Return a Blth instruction."""
-        fields = instruction_str.split(' ')
-        if fields[0] != 'blth':
-            raise ValueError('unable to parse %r' % instruction_str)
-        return Blth(fields[1], fields[2], int(fields[3]))
+    def _branch_info(self, instruction, taken):
+        return BranchInfo(taken,
+                          (instruction.pc + instruction.imm) & UINT32_MASK,
+                          (instruction.pc + 4) & UINT32_MASK,
+                          instruction.pc)

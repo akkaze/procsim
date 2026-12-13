@@ -3,7 +3,13 @@ import unittest
 
 from procsim.branch.branch_info import BranchInfo
 from procsim.branch.static.never_taken import NeverTaken
-from procsim.front_end.instructions.blth import Blth
+from procsim.isa.instruction import RiscvInstruction
+from procsim.isa.opcode import Opcode
+
+
+def branch(pc, imm):
+    return RiscvInstruction(Opcode.BEQ, pc, rs1=1, rs2=2, imm=imm)
+
 
 class TestNeverTaken(unittest.TestCase):
 
@@ -13,6 +19,5 @@ class TestNeverTaken(unittest.TestCase):
         for _ in range(100):
             pc = random.randint(1, 1000)
             imm = random.randint(1, 1000)
-            blth = Blth('r1', 'r2', imm)
-            self.assertEqual(predictor.predict(pc, str(blth)),
-                             BranchInfo(False, imm, pc + 1, pc))
+            self.assertEqual(predictor.predict(branch(pc, imm)),
+                             BranchInfo(False, pc + imm, pc + 4, pc))

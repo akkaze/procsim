@@ -1,0 +1,5 @@
+frequency_mhz: 2000.0
+width: 4
+capacity: 32
+data_forwarding: true
+bypassing: true
