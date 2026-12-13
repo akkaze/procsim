@@ -21,8 +21,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # arpfloat (RV32F 依赖) 仅发布 cp312 wheel，暂不支持 3.13。
-        python-version: ['3.12']
+        # arpfloat 0.1.13+ 使用 abi3 wheel（cp312-abi3），兼容 3.12 及以上。
+        python-version: ['3.12', '3.13']
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
