@@ -57,7 +57,7 @@ class ReorderBuffer(PipelineStage, Subscriber):
     def __init__(self, reg_file, res_station, load_store_queue,
                  branch_predictor=None, capacity=32, width=4,
                  vector_register_file=None, fp_register_file=None,
-                 broadcast_bus=None, timing=None):
+                 broadcast_bus=None, timing=None, vlen=128, elen=32):
         super().__init__()
         self.timing = timing or PipelineTiming()
         self.register_file = reg_file
@@ -94,7 +94,7 @@ class ReorderBuffer(PipelineStage, Subscriber):
         self.register_alias_table = {}
         self.spec_exec = False
         self.memory_uid = 0
-        self.vector_state = VectorState()
+        self.vector_state = VectorState(vlen=vlen, elen=elen)
         self.committed_vector_state = self.vector_state.snapshot()
         self.fp_state = FloatState()
 
@@ -245,7 +245,8 @@ class ReorderBuffer(PipelineStage, Subscriber):
                 operand = self._translate_operand(front_end_ins.rs1,
                                                   register_values)
             back_end_ins = VectorInteger(queue_id, op, vector_operand, operand,
-                                         front_end_ins.vl)
+                                         front_end_ins.vl,
+                                         vlmax=self.vector_state.vlmax)
             queue_entry = self._link_entry(front_end_ins, queue_id, 'alu')
         elif op in VECTOR_LOADS:
             uid = self._next_memory_uid()

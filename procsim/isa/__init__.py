@@ -1,6 +1,6 @@
 from procsim.isa.decoder import decode_instruction
-from procsim.isa.extensions import DEFAULT_ISA, Extension, IsaSpec
 from procsim.isa.instruction import RiscvInstruction
+from procsim.isa.isa_parser import DEFAULT_ISA, Extension, IsaParser
 from procsim.isa.opcode import (
     CONDITIONAL_BRANCHES,
     HALTS,
@@ -33,7 +33,7 @@ __all__ = [
     'Extension',
     'HALTS',
     'IMMEDIATE_ALU',
-    'IsaSpec',
+    'IsaParser',
     'JUMPS',
     'LOADS',
     'Opcode',

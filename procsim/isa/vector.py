@@ -29,12 +29,13 @@ class VectorConfig:
 class VectorState:
     """Architectural RVV configuration for the implemented e32,m1 subset."""
 
-    def __init__(self):
-        self.vlen = VLEN
-        self.elen = ELEN
+    def __init__(self, vlen=VLEN, elen=ELEN):
+        self.vlen = vlen
+        self.elen = elen
+        self.vlmax = vlen // elen
         self.vl = 0
         self.vtype = 0
-        self.vsew = ELEN
+        self.vsew = elen
         self.vlmul = 1
 
     def configure(self, vtype, avl):
@@ -47,11 +48,11 @@ class VectorState:
         if vlmul != 0:
             raise ValueError('only LMUL=1 is supported')
         if avl is None or avl < 0:
-            avl = VLMAX
+            avl = self.vlmax
         self.vtype = vtype
-        self.vsew = ELEN
+        self.vsew = self.elen
         self.vlmul = 1
-        self.vl = min(avl, VLMAX)
+        self.vl = min(avl, self.vlmax)
         return self.vl
 
     def snapshot(self):
@@ -61,5 +62,5 @@ class VectorState:
     def restore(self, config):
         self.vl = config.vl
         self.vtype = config.vtype
-        self.vsew = ELEN
+        self.vsew = self.elen
         self.vlmul = 1

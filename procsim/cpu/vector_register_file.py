@@ -1,6 +1,7 @@
 from procsim.core.clocked import Clocked
 from procsim.core.logging import get_logger
 from procsim.cpu.vector_register import VectorRegister
+from procsim.isa.vector import VLMAX
 
 log = get_logger('vector_register_file')
 
@@ -9,10 +10,11 @@ class VectorRegisterFile(Clocked):
     """Independent vector storage, banks, ports, and arbitration statistics."""
 
     def __init__(self, n_registers=32, init_values=None, n_banks=1,
-                 read_ports=None, write_ports=None):
+                 read_ports=None, write_ports=None, vlmax=VLMAX):
         super().__init__()
         self.n_registers = n_registers
-        self.registers = {'v%d' % index: VectorRegister()
+        self.vlmax = vlmax
+        self.registers = {'v%d' % index: VectorRegister(vlmax=vlmax)
                           for index in range(n_registers)}
         self.configure(n_banks, read_ports, write_ports)
         if init_values is not None:

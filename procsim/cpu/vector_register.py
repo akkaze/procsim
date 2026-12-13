@@ -4,17 +4,17 @@ from procsim.isa.vector import VLMAX
 class VectorRegister:
     """One architectural vector register containing VLMAX 32-bit lanes."""
 
-    def __init__(self, value=None):
-        self.value = self._normalize((0,) * VLMAX if value is None else value)
+    def __init__(self, value=None, vlmax=VLMAX):
+        self.vlmax = vlmax
+        self.value = self._normalize((0,) * vlmax if value is None else value)
 
-    @staticmethod
-    def _normalize(value):
+    def _normalize(self, value):
         if isinstance(value, VectorRegister):
             value = value.value
         value = tuple(value)
-        if len(value) != VLMAX:
+        if len(value) != self.vlmax:
             raise ValueError('a VectorRegister must contain exactly %d lanes'
-                             % VLMAX)
+                             % self.vlmax)
         return value
 
     def write(self, value):

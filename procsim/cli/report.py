@@ -12,7 +12,7 @@ def print_report(soc, config, log):
     main_memory = soc.main_memory
     cpu_config = config['cpu']
 
-    print('ISA: %s' % processor.isa)
+    print('ISA: %s' % processor.isa.isa_string)
     timing = processor.timing
     print('Pipeline Depth (IF/ID/ALU/Branch/LoadStore/Vector/FP/FP-div/FP-sqrt): '
           '%d/%d/%d/%d/%d/%d/%d/%d/%d'

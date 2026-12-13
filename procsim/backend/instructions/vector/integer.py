@@ -3,19 +3,20 @@ from procsim.backend.instructions.vector.vector import Vector
 from procsim.backend.result import Result
 from procsim.isa.opcode import VECTOR_MOVES
 from procsim.isa.scalar import UINT32_MASK
-from procsim.isa.vector import VECTOR_ALU_OPERATIONS, VLMAX
+from procsim.isa.vector import VLMAX, VECTOR_ALU_OPERATIONS
 
 
 class VectorInteger(Instruction, Vector):
     """RV32V integer operation on e32 elements with LMUL=1."""
 
-    def __init__(self, tag, operation, vector, operand, vl):
+    def __init__(self, tag, operation, vector, operand, vl, vlmax=VLMAX):
         super().__init__()
         self.DELAY = 3
         self.tag = tag
         self.operation = operation
         self.vector = vector
         self.operand = operand
+        self.vlmax = vlmax
         Vector.__init__(self, vl)
 
     def receive(self, result):
@@ -31,7 +32,7 @@ class VectorInteger(Instruction, Vector):
     def execute(self):
         if not self.can_dispatch():
             raise ValueError('unable to execute: operand(s) not available')
-        result = [0] * VLMAX
+        result = [0] * self.vlmax
         if self.operation in VECTOR_MOVES:
             value = self.operand & UINT32_MASK
             for index in range(self.vl):

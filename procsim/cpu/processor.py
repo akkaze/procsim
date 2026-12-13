@@ -17,8 +17,9 @@ from procsim.cpu.register_file import RegisterFile
 from procsim.cpu.vector_register_file import VectorRegisterFile
 from procsim.frontend.decode import Decode
 from procsim.frontend.fetch import Fetch
-from procsim.isa.extensions import IsaSpec
+from procsim.isa.isa_parser import IsaParser
 from procsim.isa.scalar import s32
+from procsim.isa.vector import ELEN, VLEN
 
 
 class ProcessorOptions:
@@ -57,8 +58,8 @@ class Processor:
         self.backing = backing
         self.memory = memory
         self.options = options or ProcessorOptions()
-        self.isa = IsaSpec(self.options.isa
-                           or config['cpu'].get('isa', 'rv32imfv'))
+        self.isa = IsaParser.parse(self.options.isa
+                                   or config['cpu'].get('isa', 'rv32imfv'))
         self.timing = PipelineTiming.from_config(config)
 
         init_values = {'x%d' % index: 0 for index in range(32)}
@@ -67,7 +68,8 @@ class Processor:
         self.register_file.configure(n_banks=config['register_file']['n_banks'],
                                      read_ports=config['register_file']['read_ports'],
                                      write_ports=config['register_file']['write_ports'])
-        self.vector_register_file = VectorRegisterFile(32)
+        self.vector_register_file = VectorRegisterFile(
+            32, vlmax=(self.isa.vlen or VLEN) // (self.isa.elen or ELEN))
         self.vector_register_file.configure(
             n_banks=config['vector_register_file']['n_banks'],
             read_ports=config['vector_register_file']['read_ports'],
@@ -121,7 +123,9 @@ class Processor:
             vector_register_file=self.vector_register_file,
             fp_register_file=self.fp_register_file,
             broadcast_bus=self.broadcast_bus,
-            timing=self.timing)
+            timing=self.timing,
+            vlen=self.isa.vlen or VLEN,
+            elen=self.isa.elen or ELEN)
 
         self.decode = Decode(self.reorder_buffer,
                              capacity=self._capacity('decode'),
