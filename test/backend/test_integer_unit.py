@@ -23,26 +23,47 @@ class TestIntegerUnit(unittest.TestCase):
         self.assertEqual(self.bus_log.log, [Result('ROB1', 11)])
 
     def test_full(self):
-        """Test IntegerUnit full method updates correctly after ticks."""
+        """A pipelined unit is full only within the cycle it was fed."""
         add = IntegerLogical('ROB1', Opcode.ADD, 11, 13)
         add.DELAY = 5
-        sub = IntegerLogical('ROB1', Opcode.SUB, 21, 7)
-        sub.DELAY = 10
-        for ins in [add, sub]:
-            unit = IntegerUnit(self.bus_log)
-            self.assertFalse(unit.full(),
-                             'IntegerUnit should not be full after initialization')
-            unit.feed(ins)
-            self.assertTrue(unit.full(),
-                            'IntegerUnit should be full after being fed')
-            unit.trigger()
-            for _ in range(ins.DELAY - 1):
-                unit.tick()
-                self.assertTrue(unit.full(),
-                                'IntegerUnit should be full before DELAY ticks')
+        unit = IntegerUnit(self.bus_log)
+        self.assertFalse(unit.full(),
+                         'IntegerUnit should not be full after initialization')
+        unit.feed(add)
+        self.assertTrue(unit.full(),
+                        'IntegerUnit should be full in the cycle it was fed')
+        unit.trigger()
+        self.assertFalse(unit.full(),
+                         'A pipelined IntegerUnit accepts a new instruction next cycle')
+
+    def test_latency_preserved(self):
+        """Results are published exactly DELAY cycles after feed."""
+        unit = IntegerUnit(self.bus_log)
+        add = IntegerLogical('ROB1', Opcode.ADD, 3, 4)
+        add.DELAY = 5
+        unit.feed(add)
+        unit.trigger()
+        for _ in range(4):
             unit.tick()
-            self.assertFalse(unit.full(),
-                             'IntegerUnit should not be full after DELAY ticks')
+            self.assertEqual(self.bus_log.log, [])
+        unit.tick()
+        self.assertEqual(self.bus_log.log, [Result('ROB1', 7)])
+
+    def test_pipelined_throughput(self):
+        """One instruction can be fed per cycle once the pipeline is full."""
+        unit = IntegerUnit(self.bus_log)
+        for i in range(4):
+            ins = IntegerLogical('ROB%d' % i, Opcode.ADD, i, 1)
+            ins.DELAY = 2
+            self.assertFalse(unit.full())
+            unit.feed(ins)
+            unit.tick()
+        for _ in range(2):
+            unit.tick()
+        self.assertEqual([r.tag for r in self.bus_log.log],
+                         ['ROB0', 'ROB1', 'ROB2', 'ROB3'])
+        self.assertEqual([r.value for r in self.bus_log.log],
+                         [1, 2, 3, 4])
 
     def test_capability(self):
         unit = IntegerUnit(self.bus_log)
