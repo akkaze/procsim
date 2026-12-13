@@ -96,7 +96,8 @@ Ramulator2 返回实际 `tCK`，初始化时换算为频率并存入
 
 | 字段 | 默认 | 含义 |
 |---|---:|---|
-| `decode_depth` | 1 | 译码流水级数：指令经 N 级译码后送入 ROB，级数增加只加延迟，不降吞吐 |
+| `pipeline_depth` | 1 | 流水线级数：不同指令可同时占用不同级，增加级数只加延迟 |
+| `stage_latency` | 1 | 每级延迟（周期）：级每 N 拍推进一次，吞吐 = `width / N` |
 | `alu_latency` | 2 | 标量 ALU、LUI/AUIPC 等 |
 | `branch_latency` | 2 | 条件分支 |
 | `jump_latency` | 1 | JALR |
@@ -108,7 +109,7 @@ Ramulator2 返回实际 `tCK`，初始化时换算为频率并存入
 
 ```mermaid
 flowchart LR
-    IF["IF<br/>1 cycle<br/>L1I 命中"] --> ID["ID<br/>decode_depth 级流水"]
+    IF["IF<br/>1 cycle<br/>L1I 命中"] --> ID["ID<br/>pipeline_depth × stage_latency"]
     ID --> DISPATCH["Dispatch<br/>ROB/RS 分配"]
     DISPATCH --> EX["执行延迟<br/>按 Opcode 类别"]
     EX --> WB["WB<br/>ROB 按序提交"]
@@ -150,11 +151,15 @@ flowchart LR
 
 IF 阶段固定为 1 个握手周期，其 L1I 命中延迟由 `l1i.yaml` 的
 `access_latency_cycles` 控制；WB 为 ROB 每周期按 `width` 按序提交。因此一条
-ALU 指令的最小寿命约为 `1 + decode_depth + alu_latency` 个 CPU 周期。
-`decode_depth` 是真正的流水级数：每级只有一个周期的延迟，不同指令可同时占用
-不同级，填满后稳态吞吐仍为每周期 `width` 条，不会因级数增加而减半。所有值
-必须是 ≥1 的整数，修改后只改变时序，不改变体系结构结果。终端报告的
-`Pipeline Depth` 行显示当前生效值。
+ALU 指令的最小寿命约为
+`1 + pipeline_depth * stage_latency + alu_latency` 个 CPU 周期。
+前端流水延迟是两者的乘积：`pipeline_depth` 是流水线级数，不同指令可同时占用
+不同级，因此增加级数只增加延迟、不降低稳态吞吐；`stage_latency` 是每级延迟，
+决定流水线每多少拍推进一次，吞吐相应降为每 `stage_latency` 拍 `width` 条。
+所有值必须是 ≥1 的整数，修改后只改变时序，不改变体系结构结果。终端报告的
+`Pipeline` 行显示级数 × 每级周期 = 延迟，`Pipeline Depth` 行显示当前生效的
+各阶段值。当前模型中 IF/EX/MEM/WB 由缓存、执行延迟和提交宽度建模，可伸缩的
+流水级数作用于前端译码段。
 
 多 Bank RegisterFile 的专用配置和仲裁语义见 [register_file.md](register_file.md)。
 

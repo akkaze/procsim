@@ -14,9 +14,12 @@ def print_report(soc, config, log):
 
     print('ISA: %s' % processor.isa.isa_string)
     timing = processor.timing
+    print('Pipeline: %d stage(s) x %d cycle(s) = %d cycles'
+          % (timing.pipeline_depth, timing.stage_latency,
+             timing.pipeline_latency))
     print('Pipeline Depth (IF/ID/ALU/Branch/LoadStore/Vector/FP/FP-div/FP-sqrt): '
           '%d/%d/%d/%d/%d/%d/%d/%d/%d'
-          % (1, timing.decode_depth, timing.alu_latency,
+          % (1, timing.pipeline_latency, timing.alu_latency,
              timing.branch_latency, timing.load_store_latency,
              timing.vector_latency, timing.fp_latency,
              timing.fp_div_latency, timing.fp_sqrt_latency))

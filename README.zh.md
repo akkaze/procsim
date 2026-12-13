@@ -232,11 +232,12 @@ A/D/C。大小写与下划线不敏感，`RV32I_M_F` 与 `rv32imf` 等价。
 
 ### 流水线深度
 
-`cpu/pipeline.yaml` 集中管理流水线深度：`decode_depth` 以及 ALU、分支、跳转、
-load/store、向量、浮点的延迟（长延迟操作使用 `fp_div_latency`/`fp_sqrt_latency`）。
-默认值与历史硬编码延迟一致，因此仅当该文件变更时时序才会改变。L1I 命中延迟
-保留在 `l1i.yaml` 中，AXI/DRAM 延迟保留在内存配置中。最终报告的
-`Pipeline Depth` 行打印当前生效的深度。
+`cpu/pipeline.yaml` 集中管理流水线深度：`pipeline_depth`（流水线级数）与
+`stage_latency`（每级延迟周期），以及 ALU、分支、跳转、load/store、
+向量、浮点的延迟（长延迟操作使用 `fp_div_latency`/`fp_sqrt_latency`）。
+前端流水延迟为二者乘积，默认值与历史硬编码延迟一致，因此仅当该文件变更时时序
+才会改变。L1I 命中延迟保留在 `l1i.yaml` 中，AXI/DRAM 延迟保留在内存配置中。最终
+报告的 `Pipeline Depth` 行打印当前生效的深度。
 
 ### AXI 总线
 

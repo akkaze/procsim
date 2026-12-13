@@ -58,12 +58,13 @@ L1I/L1D 位于 `cpu/cache/`，处于 CPU 内部、AXI 之前；`memory/` 只包�
 
 ```text
 IF: Fetch(+L1I) 1 个握手周期
-ID: Decode        decode_depth 个周期（pipeline.yaml）
+ID: Decode        pipeline_depth 级，每级 stage_latency 个周期
 EX/MEM: RS/LSQ    按 Opcode 类别选择的执行延迟（pipeline.yaml）
 WB: ROB           每周期按 width 按序提交
 ```
 
-`pipeline.yaml` 中的 `decode_depth`、`alu_latency`、`branch_latency`、
+`pipeline.yaml` 中的 `pipeline_depth`、`stage_latency`、
+`alu_latency`、`branch_latency`、
 `jump_latency`、`load_store_latency`、`vector_latency`、`fp_latency`、
 `fp_div_latency` 和 `fp_sqrt_latency` 均可配置，默认值与旧版硬编码一致。
 L1I 的命中延迟仍由 `l1i.yaml` 的 `access_latency_cycles` 单独控制，DRAM

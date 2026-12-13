@@ -14,10 +14,9 @@ log = get_logger('decode')
 class PendingInstruction:
     """A fetched instruction and the decode cycles it still needs.
 
-    The countdown is tracked per instruction instead of per queue so that
-    ``depth`` models a real N-stage decode pipeline: an instruction fed at
-    cycle ``T`` becomes dispatchable ``depth`` cycles later, while the
-    steady-state throughput stays at ``width`` instructions per cycle.
+    ``remaining`` starts at ``depth * stage_latency`` and is decremented once
+    per cycle, so an instruction takes exactly that many cycles to reach the
+    ROB while other instructions occupy the earlier stages concurrently.
     """
 
     instruction: FetchedInstruction
@@ -27,29 +26,40 @@ class PendingInstruction:
 class Decode(PipelineStage):
     """Decode RV32IM/RV32F/RVV instruction words and dispatch them to the ROB.
 
-    ``depth`` is the number of decode pipeline stages. Each instruction waits
-    ``depth`` cycles before it can be dispatched; instructions occupy
-    different stages simultaneously, so the throughput does not drop as the
-    depth grows.
+    The decode unit is ``depth`` pipeline stages deep and every stage takes
+    ``stage_latency`` cycles. An instruction therefore spends
+    ``depth * stage_latency`` cycles in decode, and a new group of up to
+    ``width`` instructions leaves the pipeline once every ``stage_latency``
+    cycles.
     """
 
-    def __init__(self, reorder_buffer, capacity=32, width=4, isa=None, depth=1):
+    def __init__(self, reorder_buffer, capacity=32, width=4, isa=None,
+                 depth=1, stage_latency=1):
         super().__init__()
         if capacity < 1:
             raise ValueError('capacity must be >= 1')
         if depth < 1:
             raise ValueError('depth must be >= 1')
+        if stage_latency < 1:
+            raise ValueError('stage_latency must be >= 1')
         self.reorder_buffer = reorder_buffer
         self.CAPACITY = capacity
         self.width = width
         self.isa = isa
-        self.DELAY = depth
+        self.depth = depth
+        self.stage_latency = stage_latency
+        self.cycles = 0
         self.current_queue = []
         self.future_queue = []
 
+    @property
+    def latency(self):
+        """Cycles an instruction spends in the decode pipeline."""
+        return self.depth * self.stage_latency
+
     def feed(self, instruction):
         assert len(self.future_queue) < self.CAPACITY, 'Decode fed when full'
-        self.future_queue.append(PendingInstruction(instruction, self.DELAY))
+        self.future_queue.append(PendingInstruction(instruction, self.latency))
         log.debug('decode.feed',
                   instruction=instruction.instruction_str,
                   queued=len(self.future_queue))
@@ -58,6 +68,9 @@ class Decode(PipelineStage):
         return len(self.future_queue) == self.CAPACITY
 
     def operate(self):
+        if self.cycles % self.stage_latency != 0:
+            log.debug('decode.stalled', reason='stage_period')
+            return
         n_issue = 0
         for pending in self.current_queue:
             if n_issue == self.width:
@@ -90,11 +103,13 @@ class Decode(PipelineStage):
     def trigger(self):
         for pending in self.future_queue:
             pending.remaining = max(0, pending.remaining - 1)
+        self.cycles += 1
         self.current_queue = self.future_queue
         self.future_queue = copy(self.current_queue)
 
     def _clear(self):
         log.debug('decode.flush', buffered=len(self.future_queue))
+        self.cycles = 0
         self.current_queue = []
         self.future_queue = []
 

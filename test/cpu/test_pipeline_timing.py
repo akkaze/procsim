@@ -46,7 +46,7 @@ def run_program(config, source, limit=5000):
             except EndOfProgram:
                 processor = soc.processor
                 return (cycles + 1, processor.register_file['x10'],
-                        processor.decode.DELAY, processor.timing)
+                        processor.decode.latency, processor.timing)
             cycles += 1
         raise AssertionError('program did not halt within %d ticks' % limit)
     finally:
@@ -57,7 +57,9 @@ class TestPipelineTiming(unittest.TestCase):
 
     def test_defaults_match_legacy_instruction_delays(self):
         timing = PipelineTiming.from_config(load_config(None))
-        self.assertEqual(timing.decode_depth, 1)
+        self.assertEqual(timing.pipeline_depth, 1)
+        self.assertEqual(timing.stage_latency, 1)
+        self.assertEqual(timing.pipeline_latency, 1)
         self.assertEqual(timing.instruction_delay(Opcode.ADD), 2)
         self.assertEqual(timing.instruction_delay(Opcode.BEQ), 2)
         self.assertEqual(timing.instruction_delay(Opcode.JALR), 1)
@@ -70,10 +72,12 @@ class TestPipelineTiming(unittest.TestCase):
         self.assertEqual(timing.instruction_delay(Opcode.FSQRT_S), 14)
 
     def test_invalid_depths_are_rejected(self):
-        base = dict(decode_depth=1, alu_latency=2, branch_latency=2,
+        base = dict(pipeline_depth=1, stage_latency=1,
+                    alu_latency=2, branch_latency=2,
                     jump_latency=1, load_store_latency=4, vector_latency=3,
                     fp_latency=4, fp_div_latency=10, fp_sqrt_latency=14)
-        for kwargs in ({'decode_depth': 0}, {'alu_latency': -1},
+        for kwargs in ({'pipeline_depth': 0}, {'stage_latency': 0},
+                       {'alu_latency': -1},
                        {'branch_latency': 1.5}, {'jump_latency': True}):
             with self.subTest(kwargs=kwargs):
                 with self.assertRaises(ValueError):
@@ -82,7 +86,8 @@ class TestPipelineTiming(unittest.TestCase):
     def test_config_defaults_match_code_defaults(self):
         values = load_config(None)['pipeline']
         timing = PipelineTiming.from_config(load_config(None))
-        self.assertEqual(values['decode_depth'], timing.decode_depth)
+        self.assertEqual(values['pipeline_depth'], timing.pipeline_depth)
+        self.assertEqual(values['stage_latency'], timing.stage_latency)
         self.assertEqual(values['alu_latency'], timing.alu_latency)
         self.assertEqual(values['load_store_latency'],
                          timing.load_store_latency)
@@ -91,17 +96,32 @@ class TestPipelineTiming(unittest.TestCase):
 
 class TestConfiguredPipelineDepth(unittest.TestCase):
 
-    def test_decode_depth_adds_latency(self):
+    def test_pipeline_depth_adds_latency(self):
         baseline_config = load_config(None)
         deep_config = load_config(None)
-        deep_config['pipeline']['decode_depth'] = 6
-        baseline, result, delay, _ = run_program(baseline_config, ADD_SOURCE)
-        deep, deep_result, deep_delay, _ = run_program(deep_config, ADD_SOURCE)
-        self.assertEqual(delay, 1)
-        self.assertEqual(deep_delay, 6)
+        deep_config['pipeline']['pipeline_depth'] = 6
+        baseline, result, latency, _ = run_program(baseline_config, ADD_SOURCE)
+        deep, deep_result, deep_latency, _ = run_program(deep_config,
+                                                         ADD_SOURCE)
+        self.assertEqual(latency, 1)
+        self.assertEqual(deep_latency, 6)
         self.assertEqual(result, 8)
         self.assertEqual(deep_result, 8)
         self.assertGreater(deep, baseline)
+
+    def test_stage_latency_multiplies_pipeline_latency(self):
+        baseline_config = load_config(None)
+        slow_config = load_config(None)
+        slow_config['pipeline']['pipeline_depth'] = 2
+        slow_config['pipeline']['stage_latency'] = 3
+        baseline, result, _, _ = run_program(baseline_config, ADD_SOURCE)
+        slow, slow_result, latency, timing = run_program(slow_config,
+                                                         ADD_SOURCE)
+        self.assertEqual(latency, 6)
+        self.assertEqual(timing.pipeline_latency, 6)
+        self.assertEqual(result, 8)
+        self.assertEqual(slow_result, 8)
+        self.assertGreater(slow, baseline)
 
     def test_alu_latency_adds_latency(self):
         baseline_config = load_config(None)

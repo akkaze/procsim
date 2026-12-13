@@ -131,7 +131,8 @@ class Processor:
                              capacity=self._capacity('decode'),
                              width=self._width('decode'),
                              isa=self.isa,
-                             depth=self.timing.decode_depth)
+                             depth=self.timing.pipeline_depth,
+                             stage_latency=self.timing.stage_latency)
 
         self.fetch = Fetch(self.register_file,
                            backing,
