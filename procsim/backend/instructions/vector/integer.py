@@ -3,7 +3,7 @@ from procsim.backend.instructions.vector.vector import Vector
 from procsim.backend.result import Result
 from procsim.isa.opcode import VECTOR_MOVES
 from procsim.isa.scalar import UINT32_MASK
-from procsim.isa.vector import VLMAX, VECTOR_ALU_OPERATIONS
+from procsim.isa.vector import VLMAX, VECTOR_ALU_OPERATIONS, VectorValue
 
 
 class VectorInteger(Instruction, Vector):
@@ -38,12 +38,13 @@ class VectorInteger(Instruction, Vector):
             value = self.operand & UINT32_MASK
             for index in range(self.vl):
                 result[index] = value
-            return Result(self.tag, tuple(result))
+            return Result(self.tag, VectorValue(result))
 
         operation = VECTOR_ALU_OPERATIONS[self.operation]
         for index in range(self.vl):
             left = self.vector[index]
             right = (self.operand[index]
-                     if isinstance(self.operand, tuple) else self.operand)
+                     if isinstance(self.operand, VectorValue)
+                     else self.operand)
             result[index] = operation(left, right) & UINT32_MASK
-        return Result(self.tag, tuple(result))
+        return Result(self.tag, VectorValue(result))

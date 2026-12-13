@@ -26,6 +26,40 @@ class VectorConfig:
     vtype: int
 
 
+class VectorValue:
+    """A homogeneous vector register value: one 32-bit lane per element.
+
+    Lane data is always carried by this named type instead of an anonymous
+    tuple so the vector register file, instructions, and ROB exchange a single
+    well-defined value, mirroring a fixed-size ``u32`` array in a static
+    language.
+    """
+
+    __slots__ = ('lanes',)
+
+    def __init__(self, lanes):
+        self.lanes = tuple(lanes)
+
+    def __len__(self):
+        return len(self.lanes)
+
+    def __getitem__(self, index):
+        return self.lanes[index]
+
+    def __iter__(self):
+        return iter(self.lanes)
+
+    def __eq__(self, other):
+        if isinstance(other, VectorValue):
+            return self.lanes == other.lanes
+        if isinstance(other, (tuple, list)):
+            return self.lanes == tuple(other)
+        return NotImplemented
+
+    def __repr__(self):
+        return 'VectorValue(%r)' % (self.lanes,)
+
+
 class VectorState:
     """Architectural RVV configuration for the implemented e32,m1 subset."""
 

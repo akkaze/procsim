@@ -22,7 +22,7 @@ from procsim.isa.scalar import (
     s32,
     u32,
 )
-from procsim.isa.vector import ELEN, VLEN, VLMAX, VectorState
+from procsim.isa.vector import ELEN, VLEN, VLMAX, VectorState, VectorValue
 
 __all__ = [
     'ALU_OPERATIONS',
@@ -48,6 +48,7 @@ __all__ = [
     'VLEN',
     'VLMAX',
     'VectorState',
+    'VectorValue',
     'decode_instruction',
     's32',
     'u32',
