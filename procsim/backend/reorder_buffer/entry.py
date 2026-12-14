@@ -1,7 +1,26 @@
+from typing import Any, Optional
+
+
 class QueueEntry:
     """An entry in a ReorderBuffer's circular queue."""
 
-    def __init__(self, dest, value=None, done=False, kind=None, spec_exec=False):
+    dest: Optional[str]
+    value: Any
+    done: bool
+    kind: Optional[str]
+    op: Any
+    spec_exec: bool
+    uid: Optional[int]
+    control_ready: bool
+    branch_target: Any
+    vector_state: Any
+    csr_operand: Any
+    flags: int
+    pc: Optional[int]
+
+    def __init__(self, dest: Optional[str], value: Any = None,
+                 done: bool = False, kind: Optional[str] = None,
+                 spec_exec: bool = False) -> None:
         self.dest = dest
         self.value = value
         self.done = done
@@ -16,6 +35,6 @@ class QueueEntry:
         self.flags = 0
         self.pc = None
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return ('QueueEntry(%r, %r, %r, %r, %r)'
                 % (self.dest, self.value, self.done, self.kind, self.spec_exec))
