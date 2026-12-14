@@ -279,17 +279,19 @@ python3 -m procsim programs/fib.elf --no-console-output --debug 2>debug.log
 
 ## 测试
 
-项目使用 `unittest` 编写测试，存放于 `test/` 目录。可在带 Rust 加速器与纯
-Python 解码器两种模式下运行：
+项目使用 `unittest` 编写测试，存放于 `test/` 目录。纯 Python 与 `mypyc` 编译
+两种模式下测试全量通过：
 
 ```sh
-# 带 Rust 加速器
+# 纯 Python
 python3 -m unittest discover -s test -q
 
-# 强制纯 Python 解码器
-PROCSIM_NO_ACCEL=1 python3 -m unittest discover -s test -q
+# mypyc 编译模式（先按上文编译一次）
+python3 setup.py build_ext --inplace
+python3 -m unittest discover -s test -q
 ```
 
 CI 工作流（`.github/workflows/ci.yml`）在每次 push 到 `master`/`main` 或发起
-PR 时自动运行，包括：安装依赖、构建 Rust 加速器、字节码编译、双模式单元测试
-以及 `fib.S`、`fp_arithmetic.S`、`vector_add.S` 三个 CLI 冒烟测试。
+PR 时自动运行，包括：安装依赖、字节码编译、纯 Python 单元测试、`mypyc` 构建
+后的单元测试，以及 `fib.S`、`fp_arithmetic.S`、`vector_add.S` 三个 CLI 冒烟
+测试。
