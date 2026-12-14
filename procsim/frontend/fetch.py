@@ -1,3 +1,5 @@
+from typing import Any, Optional
+
 from procsim.branch.branch_info import BranchInfo
 from procsim.cpu.cache import CacheRequest, RequestId
 from procsim.core.clocked import Clocked
@@ -33,9 +35,31 @@ class Fetch(Clocked):
             line is issued so sequential code hits in the cache.
     """
 
-    def __init__(self, register_file, memory, decode, branch_predictor, width=4,
-                 instruction_cache=None, isa=None, outstanding_requests=1,
-                 prefetch_next_line=False):
+    memory: Any
+    reg_file: Any
+    decode: Any
+    branch_predictor: Any
+    width: int
+    instruction_cache: Any
+    isa: Any
+    outstanding_requests: int
+    prefetch_next_line: bool
+    pending_fetches: list[CacheRequest]
+    discarded_fetches: list[CacheRequest]
+    prefetch_requests: list[CacheRequest]
+    pending_fetch_valid: bool
+    fetch_sequence: int
+    next_pc: Optional[int]
+    request_pc: Optional[int]
+    stalled: bool
+    stall_reason: Optional[str]
+    n_instructions_fetched: int
+
+    def __init__(self, register_file: Any, memory: Any, decode: Any,
+                 branch_predictor: Any, width: int = 4,
+                 instruction_cache: Any = None, isa: Any = None,
+                 outstanding_requests: int = 1,
+                 prefetch_next_line: bool = False) -> None:
         super().__init__()
         if outstanding_requests < 1:
             raise ValueError('outstanding_requests must be >= 1')
@@ -64,7 +88,7 @@ class Fetch(Clocked):
         """The oldest outstanding instruction cache request, if any."""
         return self.pending_fetches[0] if self.pending_fetches else None
 
-    def operate(self):
+    def operate(self) -> None:
         """Feed the Decode unit with up to width instructions."""
         self._sync_pc()
         self._drain_background_requests()
@@ -85,15 +109,15 @@ class Fetch(Clocked):
                 self.stall_reason = 'control'
                 return
 
-    def trigger(self):
+    def trigger(self) -> None:
         pass
 
-    def _sync_pc(self):
+    def _sync_pc(self) -> None:
         if self.next_pc is None:
             self.next_pc = self.reg_file['pc']
             self.request_pc = self.next_pc
 
-    def _drain_background_requests(self):
+    def _drain_background_requests(self) -> None:
         for request in self.discarded_fetches[:]:
             if self.instruction_cache.complete(request):
                 self.discarded_fetches.remove(request)
@@ -101,9 +125,11 @@ class Fetch(Clocked):
             if self.instruction_cache.complete(request):
                 self.prefetch_requests.remove(request)
 
-    def _fetch_next(self):
+    def _fetch_next(self) -> Optional[FetchedInstruction]:
         """Return the next fetched instruction, or None if it cannot be fetched."""
         if self.instruction_cache is None:
+            if self.next_pc is None:
+                return None
             address = self.next_pc
             word = self._fetch_word(address)
             if word is None:
@@ -124,7 +150,9 @@ class Fetch(Clocked):
         word = self.instruction_cache.read(pending.address, INSTRUCTION_BYTES)
         return self._decode_and_advance(word, pending.address)
 
-    def _fill_requests(self):
+    def _fill_requests(self) -> None:
+        if self.request_pc is None:
+            return
         while len(self.pending_fetches) < self.outstanding_requests:
             address = self.request_pc
             if address % INSTRUCTION_BYTES != 0:
@@ -142,7 +170,7 @@ class Fetch(Clocked):
             log.debug('fetch.cache_request', pc=address)
             self.request_pc = (address + INSTRUCTION_BYTES) & UINT32_MASK
 
-    def _prefetch_next_line(self, address):
+    def _prefetch_next_line(self, address: int) -> None:
         if not self.prefetch_next_line:
             return
         line_size = getattr(self.instruction_cache, 'line_size_bytes', 0)
@@ -154,7 +182,7 @@ class Fetch(Clocked):
             self.prefetch_requests.append(request)
             log.debug('fetch.prefetch', pc=address + line_size)
 
-    def _decode_and_advance(self, word, address):
+    def _decode_and_advance(self, word: int, address: int) -> FetchedInstruction:
         instruction = decode_instruction(word, address, self.isa)
         fetched = FetchedInstruction(pc=address,
                                      instruction_word=word,
@@ -200,18 +228,18 @@ class Fetch(Clocked):
             self.reg_file['pc'] = next_pc
         return fetched
 
-    def _redirect(self, program_counter):
+    def _redirect(self, program_counter: int) -> None:
         self.next_pc = program_counter
         self._discard_pending(program_counter)
 
-    def _discard_pending(self, program_counter):
+    def _discard_pending(self, program_counter: Optional[int]) -> None:
         self.request_pc = program_counter
         if self.pending_fetches:
             self.discarded_fetches.extend(self.pending_fetches)
             self.pending_fetches = []
         self.pending_fetch_valid = False
 
-    def _fetch_word(self, program_counter):
+    def _fetch_word(self, program_counter: int) -> Optional[int]:
         if program_counter % INSTRUCTION_BYTES != 0:
             raise ValueError('instruction address 0x%x is not 4-byte aligned'
                              % program_counter)
@@ -219,7 +247,7 @@ class Fetch(Clocked):
             return self.memory.read(program_counter, INSTRUCTION_BYTES)
         return self.instruction_cache.read(program_counter, INSTRUCTION_BYTES)
 
-    def _clear(self):
+    def _clear(self) -> None:
         log.debug('fetch.flush',
                   pending_pc=(self.pending_fetch.address
                               if self.pending_fetch is not None else None))
@@ -227,11 +255,11 @@ class Fetch(Clocked):
         self.next_pc = None
         self.stalled = False
 
-    def flush(self):
+    def flush(self) -> None:
         self._clear()
         self.decode.flush()
 
-    def replay(self):
+    def replay(self) -> None:
         """Restart fetch while the ROB retains instructions older than a replay."""
         self._clear()
         self.decode.replay()
