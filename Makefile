@@ -10,9 +10,13 @@ install:
 mypyc:
 	$(PYTHON) setup.py build_ext --inplace
 
+clean-mypyc:
+	find procsim -name '*.so' -delete
+	rm -f *__mypyc*.so
+
 programs: $(PROGRAMS)
 
 programs/%.elf: programs/%.S
 	$(PYTHON) -m rv_asm $< -o $@
 
-.PHONY: default install mypyc programs
+.PHONY: default install mypyc clean-mypyc programs
