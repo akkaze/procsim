@@ -13,13 +13,13 @@ def decode_instruction(word: Any, pc: int = 0,
     """
     if not isinstance(word, int) or not 0 <= word <= 0xffffffff:
         raise ValueError('instruction must be a 32-bit unsigned integer')
-    instruction = _decode_python(word, pc)
+    instruction = _decode_word(word, pc)
     if isa is not None:
         isa.check(instruction.op)
     return instruction
 
 
-def _decode_python(word: int, pc: int = 0) -> RiscvInstruction:
+def _decode_word(word: int, pc: int = 0) -> RiscvInstruction:
     if not isinstance(word, int) or not 0 <= word <= 0xffffffff:
         raise ValueError('instruction must be a 32-bit unsigned integer')
     if word & 0x3 != 0x3:
