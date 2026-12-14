@@ -1,5 +1,10 @@
 import abc
 
+from mypy_extensions import mypyc_attr, trait
+
+
+@mypyc_attr(allow_interpreted_subclasses=True)
+@trait
 class Feedable(abc.ABC):
     """A Feedable instance can be fed."""
     @abc.abstractmethod

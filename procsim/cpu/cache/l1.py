@@ -153,18 +153,18 @@ class L1Cache(Clocked):
         pass
 
     @property
-    def hit_rate(self):
+    def hit_rate(self) -> float:
         return self.n_hits / self.n_accesses if self.n_accesses else 0.0
 
     @property
-    def average_latency_cpu_cycles(self):
+    def average_latency_cpu_cycles(self) -> float:
         outstanding = sum(1 for uid in self.issue_cycles
                           if self.accesses[uid].counted)
         count = self.n_accesses - outstanding
         return self.total_latency_cpu_cycles / count if count else 0.0
 
     @property
-    def mshr_occupancy(self):
+    def mshr_occupancy(self) -> int:
         return len(self.mshrs)
 
     def _load_word(self, word_address):

@@ -15,7 +15,7 @@ class _PipelineEntry:
         self.remaining = remaining
 
     @property
-    def stage(self):
+    def stage(self) -> int:
         """1-based pipeline stage the instruction currently occupies.
 
         An instruction enters at stage 1 (``remaining == DELAY - 1``) and

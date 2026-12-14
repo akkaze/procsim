@@ -22,7 +22,7 @@ class FetchedInstruction:
     branch_info: Optional[BranchInfo] = None
 
     @property
-    def instruction_str(self):
+    def instruction_str(self) -> str:
         """Readable form used by logs and reports."""
         if self.instruction is not None:
             return str(self.instruction)

@@ -22,17 +22,20 @@ make install
 python3 -m pip install -r requirements.txt
 ```
 
-### 构建 Rust 加速器（可选）
+### 编译为 C 扩展加速（可选）
 
-Rust 加速器用 `maturin`/`cargo` 编译为共享库，加载后可加速指令解码。不构建
-时模拟器会自动回退到纯 Python 解码器，功能完全一致。
+用 `mypyc` 把纯 Python 源码编译成 C 扩展，可显著缩短仿真耗时，功能与解释
+执行完全一致：
 
 ```sh
-make accel
+pip install mypy
+make mypyc
 # 等价于
-cargo build --release --manifest-path rust/Cargo.toml
-cp rust/target/release/lib_procsim_accel.so procsim/isa/_procsim_accel.so
+python3 setup.py build_ext --inplace
 ```
+
+编译产物是与源文件同目录的 `.so`（已被 `.gitignore` 忽略），Python 会自动
+优先导入；删除这些 `.so` 或执行 `make clean-mypyc` 即回到解释执行。
 
 通过环境变量 `PROCSIM_NO_ACCEL=1` 可强制使用纯 Python 解码器，便于对比调试。
 

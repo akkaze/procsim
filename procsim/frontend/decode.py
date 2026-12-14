@@ -53,7 +53,7 @@ class Decode(PipelineStage):
         self.future_queue = []
 
     @property
-    def latency(self):
+    def latency(self) -> int:
         """Cycles an instruction spends in the decode pipeline."""
         return self.depth * self.stage_latency
 

@@ -40,7 +40,7 @@ class BottleneckProfiler(Clocked):
         self._last_violations = 0
 
     @property
-    def total(self):
+    def total(self) -> int:
         return sum(self.counts.values())
 
     def operate(self):

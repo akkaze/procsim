@@ -4,8 +4,8 @@ from procsim.isa.instruction import RiscvInstruction
 from procsim.isa.opcode import Opcode
 
 try:
-    from procsim.isa import _procsim_accel as _native
-except ImportError:  # pragma: no cover - optional native module
+    from procsim.isa import _procsim_accel as _native  # type: ignore[attr-defined]
+except (ImportError, AttributeError):  # pragma: no cover - optional module
     _native = None
 
 LUI = 0

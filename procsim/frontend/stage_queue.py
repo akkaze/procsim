@@ -34,7 +34,7 @@ class StageQueue(PipelineStage):
         self.registers = [[] for _ in range(stages)]
 
     @property
-    def depth(self):
+    def depth(self) -> int:
         """Number of pipeline registers this queue contributes."""
         return len(self.registers)
 

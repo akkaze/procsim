@@ -22,7 +22,14 @@ class Clock:
     frequencies operate only on their own clock edges.
     """
 
-    def __init__(self, frequency_mhz=1000.0):
+    components: list[Clocked]
+    n_ticks: int
+    frequency_mhz: float
+    cpu_period_fs: int
+    time_fs: int
+    _schedule: list[ClockEntry]
+
+    def __init__(self, frequency_mhz: float = 1000.0) -> None:
         if frequency_mhz <= 0:
             raise ValueError('CPU frequency must be > 0')
         self.components = []
@@ -32,26 +39,28 @@ class Clock:
         self.time_fs = 0
         self._schedule = []
 
-    def register(self, component, frequency_mhz=None):
+    def register(self, component: Clocked,
+                 frequency_mhz: float | None = None) -> None:
         """Register a Clocked component with an optional independent frequency."""
-        frequency_mhz = self.frequency_mhz if frequency_mhz is None else frequency_mhz
+        frequency_mhz = (self.frequency_mhz
+                         if frequency_mhz is None else frequency_mhz)
         if frequency_mhz <= 0:
             raise ValueError('component frequency must be > 0')
         self.components.append(component)
         self._schedule.append(
             ClockEntry(component, round(1_000_000_000 / frequency_mhz), 0))
 
-    def operate(self):
+    def operate(self) -> None:
         """Call operate on every registered component."""
         for comp in self.components:
             comp.operate()
 
-    def trigger(self):
+    def trigger(self) -> None:
         """Call trigger on every registered component."""
         for comp in self.components:
             comp.trigger()
 
-    def tick(self):
+    def tick(self) -> None:
         """Advance one CPU cycle and run every component edge before its end."""
         target_fs = self.time_fs + self.cpu_period_fs
         while True:

@@ -154,5 +154,5 @@ class Ramulator2(Clocked):
         self.simulation.finalize()
 
     @property
-    def stats(self):
+    def stats(self) -> object:
         return self.simulation.stats

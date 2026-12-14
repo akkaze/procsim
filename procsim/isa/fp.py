@@ -61,19 +61,19 @@ class FloatState:
         self.fcsr = fcsr & FCSR_MASK
 
     @property
-    def fflags(self):
+    def fflags(self) -> int:
         return self.fcsr & FFLAGS_MASK
 
     @fflags.setter
-    def fflags(self, flags):
+    def fflags(self, flags: int) -> None:
         self.fcsr = (self.fcsr & ~FFLAGS_MASK) | (flags & FFLAGS_MASK)
 
     @property
-    def frm(self):
+    def frm(self) -> int:
         return (self.fcsr >> FRM_SHIFT) & FRM_MASK
 
     @frm.setter
-    def frm(self, frm):
+    def frm(self, frm: int) -> None:
         self.fcsr = ((self.fcsr & ~(FRM_MASK << FRM_SHIFT))
                      | ((frm & FRM_MASK) << FRM_SHIFT))
 

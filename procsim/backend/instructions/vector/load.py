@@ -12,7 +12,7 @@ class VectorLoad(MemoryAccess, Vector):
 
     def __init__(self, tag, address, uid=None, spec_exec=None, imm=0, vl=0):
         super().__init__(tag, address, uid, spec_exec, imm)
-        Vector.__init__(self, vl)
+        self.vl = vl
 
     def execute(self, memory):
         if not self.can_dispatch():

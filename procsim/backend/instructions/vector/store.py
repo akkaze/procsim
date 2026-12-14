@@ -9,7 +9,7 @@ class VectorStore(Store, Vector):
     def __init__(self, tag, address, value, uid=None, spec_exec=None, imm=0,
                  vl=0):
         super().__init__(tag, address, value, uid, spec_exec, imm, size=4)
-        Vector.__init__(self, vl)
+        self.vl = vl
 
     def can_dispatch(self):
         return (isinstance(self.base, int)

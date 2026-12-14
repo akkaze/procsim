@@ -60,7 +60,7 @@ class Fetch(Clocked):
         self.n_instructions_fetched = 0
 
     @property
-    def pending_fetch(self):
+    def pending_fetch(self) -> 'CacheRequest | None':
         """The oldest outstanding instruction cache request, if any."""
         return self.pending_fetches[0] if self.pending_fetches else None
 

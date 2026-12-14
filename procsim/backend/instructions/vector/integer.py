@@ -18,7 +18,7 @@ class VectorInteger(Instruction, Vector):
         self.vector = vector
         self.operand = operand
         self.vlmax = vlmax
-        Vector.__init__(self, vl)
+        self.vl = vl
 
     def receive(self, result):
         if self.vector == result.tag:

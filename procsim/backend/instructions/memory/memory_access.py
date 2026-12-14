@@ -29,14 +29,14 @@ class MemoryAccess(Instruction):
         self.memory_pending = False
 
     @property
-    def address(self):
+    def address(self) -> int | None:
         """Return the byte address, or None while the base is unresolved."""
         if isinstance(self.base, int):
             return (self.base + self.imm) & UINT32_MASK
         return None
 
     @address.setter
-    def address(self, address):
+    def address(self, address: int) -> None:
         self.base = address
         self.imm = 0
 

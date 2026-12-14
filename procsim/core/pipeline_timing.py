@@ -46,7 +46,7 @@ class PipelineTiming:
         self.fp_sqrt_latency = self._depth('fp_sqrt_latency', fp_sqrt_latency)
 
     @property
-    def pipeline_latency(self):
+    def pipeline_latency(self) -> int:
         """Cycles an instruction spends in the front-end pipeline."""
         return self.pipeline_depth * self.stage_latency
 

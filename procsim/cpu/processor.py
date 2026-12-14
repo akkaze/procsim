@@ -214,7 +214,7 @@ class Processor:
         self.reorder_buffer.set_pipeline_flush_root(self.fetch)
 
     @property
-    def superscalar_width(self):
+    def superscalar_width(self) -> int:
         return self._cpu_option('superscalar_width')
 
     def console_output(self):

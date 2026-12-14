@@ -1,5 +1,10 @@
 import abc
 
+from mypy_extensions import mypyc_attr, trait
+
+
+@mypyc_attr(allow_interpreted_subclasses=True)
+@trait
 class Clocked(abc.ABC):
     """A Clocked component changes state based on the tick of a Clock.
 

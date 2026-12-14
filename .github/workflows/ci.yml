@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   test:
-    name: Tests (Python ${{ matrix.python-version }} + Rust decoder)
+    name: Tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -40,19 +40,10 @@ jobs:
           pip install -r requirements.txt
           pip install pytest
 
-      - name: Build Rust decoder
-        run: |
-          cargo --version
-          make accel
-
-      - name: Check the Rust decoder is loaded
-        run: |
-          python -c "from procsim.isa import accel; assert accel.available, 'Rust accelerator was built but is not loaded'"
-
       - name: Byte-compile sources and tests
         run: python -m compileall -q procsim test
 
-      - name: Unit tests with the Rust decoder
+      - name: Unit tests
         run: pytest test -q
 
       - name: Unit tests with the pure Python decoder

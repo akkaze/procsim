@@ -1,5 +1,10 @@
 import abc
 
+from mypy_extensions import mypyc_attr, trait
+
+
+@mypyc_attr(allow_interpreted_subclasses=True)
+@trait
 class Flushable(abc.ABC):
     """A Flushable can be flushed.
 
