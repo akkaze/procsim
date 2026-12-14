@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 from procsim.isa.decoder import decode_instruction
 from procsim.isa.opcode import CONDITIONAL_BRANCHES
-from procsim.core.logging import get_logger
+from procsim.core.logging import debug_enabled, get_logger
 from procsim.core.pipeline_stage import PipelineStage
 from procsim.frontend.instruction import FetchedInstruction
 
@@ -60,9 +60,11 @@ class Decode(PipelineStage):
     def feed(self, instruction):
         assert len(self.future_queue) < self.CAPACITY, 'Decode fed when full'
         self.future_queue.append(PendingInstruction(instruction, self.latency))
-        log.debug('decode.feed',
-                  instruction=instruction.instruction_str,
-                  queued=len(self.future_queue))
+        # Building the text is the expensive part; skip it when debug is off.
+        if debug_enabled():
+            log.debug('decode.feed',
+                      instruction=instruction.instruction_str,
+                      queued=len(self.future_queue))
 
     def full(self):
         return len(self.future_queue) == self.CAPACITY
@@ -77,28 +79,34 @@ class Decode(PipelineStage):
                 log.debug('decode.stalled', reason='width', issued=n_issue)
                 return
             if pending.remaining > 0:
-                log.debug('decode.wait',
-                          remaining=pending.remaining,
-                          instruction=pending.instruction.instruction_str)
+                if debug_enabled():
+                    log.debug(
+                        'decode.wait',
+                        remaining=pending.remaining,
+                        instruction=pending.instruction.instruction_str)
                 return
             encoded = pending.instruction
             instruction = _decode(encoded, self.isa)
-            instruction_str = encoded.instruction_str
             if self.reorder_buffer.full(instruction):
-                log.debug('decode.stalled',
-                          reason='backend_full',
-                          instruction=instruction_str)
+                if debug_enabled():
+                    log.debug('decode.stalled',
+                              reason='backend_full',
+                              instruction=encoded.instruction_str)
                 return
             if self.reorder_buffer.feed(instruction) is False:
-                log.debug('decode.stalled',
-                          reason='register_read_ports',
-                          instruction=instruction_str)
+                if debug_enabled():
+                    log.debug('decode.stalled',
+                              reason='register_read_ports',
+                              instruction=encoded.instruction_str)
                 return
             n_issue += 1
             # Dispatch is in order, so the head of the future queue is the
             # instruction just dispatched.
             del self.future_queue[0]
-            log.debug('decode.dispatch', instruction=instruction_str, issued=n_issue)
+            if debug_enabled():
+                log.debug('decode.dispatch',
+                          instruction=encoded.instruction_str,
+                          issued=n_issue)
 
     def trigger(self):
         for pending in self.future_queue:

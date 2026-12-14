@@ -12,6 +12,40 @@ from procsim.isa.opcode import (
     Opcode,
 )
 
+# Latency class of every opcode, resolved once at import time. Instructions
+# look their latency up by ``Opcode.value`` so the hot path hashes an int
+# instead of the Enum.
+_DELAY_ALU = 0
+_DELAY_LOAD_STORE = 1
+_DELAY_FP_SQRT = 2
+_DELAY_FP_DIV = 3
+_DELAY_FP = 4
+_DELAY_VECTOR = 5
+_DELAY_BRANCH = 6
+_DELAY_JUMP = 7
+
+
+def _delay_class(opcode):
+    if opcode in (LOADS | STORES | FP_LOADS | FP_STORES
+                  | VECTOR_LOADS | VECTOR_STORES):
+        return _DELAY_LOAD_STORE
+    if opcode == Opcode.FSQRT_S:
+        return _DELAY_FP_SQRT
+    if opcode == Opcode.FDIV_S:
+        return _DELAY_FP_DIV
+    if opcode in FP_INSTRUCTIONS:
+        return _DELAY_FP
+    if opcode in VECTOR_INSTRUCTIONS:
+        return _DELAY_VECTOR
+    if opcode in CONDITIONAL_BRANCHES:
+        return _DELAY_BRANCH
+    if opcode in JUMPS:
+        return _DELAY_JUMP
+    return _DELAY_ALU
+
+
+_DELAY_CLASS = {opcode.value: _delay_class(opcode) for opcode in Opcode}
+
 
 class PipelineTiming:
     """Configurable pipeline depth and stage latencies.
@@ -44,6 +78,12 @@ class PipelineTiming:
         self.fp_latency = self._depth('fp_latency', fp_latency)
         self.fp_div_latency = self._depth('fp_div_latency', fp_div_latency)
         self.fp_sqrt_latency = self._depth('fp_sqrt_latency', fp_sqrt_latency)
+        latencies = (self.alu_latency, self.load_store_latency,
+                     self.fp_sqrt_latency, self.fp_div_latency,
+                     self.fp_latency, self.vector_latency,
+                     self.branch_latency, self.jump_latency)
+        self._delay_by_opcode = {value: latencies[delay_class]
+                                 for value, delay_class in _DELAY_CLASS.items()}
 
     @property
     def pipeline_latency(self) -> int:
@@ -81,22 +121,10 @@ class PipelineTiming:
         )
 
     def instruction_delay(self, opcode):
-        if opcode in (LOADS | STORES | FP_LOADS | FP_STORES
-                      | VECTOR_LOADS | VECTOR_STORES):
-            return self.load_store_latency
-        if opcode == Opcode.FSQRT_S:
-            return self.fp_sqrt_latency
-        if opcode == Opcode.FDIV_S:
-            return self.fp_div_latency
-        if opcode in FP_INSTRUCTIONS:
-            return self.fp_latency
-        if opcode in VECTOR_INSTRUCTIONS:
-            return self.vector_latency
-        if opcode in CONDITIONAL_BRANCHES:
-            return self.branch_latency
-        if opcode in JUMPS:
-            return self.jump_latency
-        return self.alu_latency
+        try:
+            return self._delay_by_opcode[opcode.value]
+        except (AttributeError, KeyError):
+            return self.alu_latency
 
     def __repr__(self):
         return ('PipelineTiming(pipeline_depth=%d, stage_latency=%d, '

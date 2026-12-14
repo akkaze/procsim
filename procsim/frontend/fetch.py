@@ -5,7 +5,7 @@ from procsim.frontend.decode import decode_instruction
 from procsim.frontend.instruction import FetchedInstruction
 from procsim.isa.opcode import CONDITIONAL_BRANCHES, HALTS, Opcode
 from procsim.isa.scalar import UINT32_MASK
-from procsim.core.logging import get_logger
+from procsim.core.logging import debug_enabled, get_logger
 
 log = get_logger('fetch')
 
@@ -159,8 +159,10 @@ class Fetch(Clocked):
         fetched = FetchedInstruction(pc=address,
                                      instruction_word=word,
                                      instruction=instruction)
-        log.debug('fetch.instruction', pc=address,
-                  instruction=fetched.instruction_str)
+        # Building the text is the expensive part; skip it when debug is off.
+        if debug_enabled():
+            log.debug('fetch.instruction', pc=address,
+                      instruction=fetched.instruction_str)
 
         next_pc = (address + INSTRUCTION_BYTES) & UINT32_MASK
         if instruction.op in CONDITIONAL_BRANCHES:
