@@ -1,4 +1,3 @@
-from procsim.isa import accel
 from procsim.isa.instruction import RiscvInstruction
 from procsim.isa.opcode import Opcode, VECTOR_VI_ALU
 
@@ -11,10 +10,7 @@ def decode_instruction(word, pc=0, isa=None):
     """
     if not isinstance(word, int) or not 0 <= word <= 0xffffffff:
         raise ValueError('instruction must be a 32-bit unsigned integer')
-    if accel.available:
-        instruction = accel.decode(word, pc)
-    else:
-        instruction = _decode_python(word, pc)
+    instruction = _decode_python(word, pc)
     if isa is not None:
         isa.check(instruction.op)
     return instruction
