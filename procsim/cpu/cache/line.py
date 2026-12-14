@@ -1,5 +1,12 @@
 class CacheLine:
-    def __init__(self, address, tag, data, last_used):
+    address: int
+    tag: int
+    data: list[int]
+    dirty: bool
+    last_used: int
+
+    def __init__(self, address: int, tag: int, data: list[int],
+                 last_used: int) -> None:
         self.address = address
         self.tag = tag
         self.data = data

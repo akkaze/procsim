@@ -1,8 +1,11 @@
+from typing import Any, Optional
+
 from procsim.isa.instruction import RiscvInstruction
 from procsim.isa.opcode import Opcode, VECTOR_VI_ALU
 
 
-def decode_instruction(word, pc=0, isa=None):
+def decode_instruction(word: Any, pc: int = 0,
+                       isa: Any = None) -> RiscvInstruction:
     """Decode one RV32IM/RV32F/RVV instruction word into a RiscvInstruction.
 
     When ``isa`` is provided, instructions from disabled extension groups are
@@ -16,7 +19,7 @@ def decode_instruction(word, pc=0, isa=None):
     return instruction
 
 
-def _decode_python(word, pc=0):
+def _decode_python(word: int, pc: int = 0) -> RiscvInstruction:
     if not isinstance(word, int) or not 0 <= word <= 0xffffffff:
         raise ValueError('instruction must be a 32-bit unsigned integer')
     if word & 0x3 != 0x3:
@@ -153,7 +156,8 @@ def _decode_python(word, pc=0):
     raise ValueError('illegal instruction 0x%08x at pc 0x%08x' % (word, pc))
 
 
-def _decode_vector_alu(word, pc, funct3, rd, rs1, rs2):
+def _decode_vector_alu(word: int, pc: int, funct3: int, rd: int, rs1: int,
+                       rs2: int) -> RiscvInstruction:
     funct6 = (word >> 26) & 0x3f
     if not (word >> 25) & 1:
         raise ValueError('masked vector operations are not supported: 0x%08x'
@@ -190,14 +194,15 @@ def _decode_vector_alu(word, pc, funct3, rd, rs1, rs2):
     return instruction
 
 
-def _check_rounding_mode(funct3, word):
+def _check_rounding_mode(funct3: int, word: int) -> None:
     # 0 is RNE and 7 selects the dynamic frm register; other modes are
     # intentionally unimplemented because the engine only rounds RNE.
     if funct3 not in (0, 7):
         raise ValueError('unsupported floating-point encoding 0x%08x' % word)
 
 
-def _decode_fp_fused(word, pc, opcode, rd, rs1, rs2, funct3):
+def _decode_fp_fused(word: int, pc: int, opcode: int, rd: int, rs1: int,
+                     rs2: int, funct3: int) -> RiscvInstruction:
     if (word >> 25) & 0x3:
         raise ValueError('unsupported floating-point encoding 0x%08x' % word)
     _check_rounding_mode(funct3, word)
@@ -209,7 +214,8 @@ def _decode_fp_fused(word, pc, opcode, rd, rs1, rs2, funct3):
                             rs3=(word >> 27) & 0x1f, raw=word)
 
 
-def _decode_fp_alu(word, pc, rd, rs1, rs2, funct3, funct7):
+def _decode_fp_alu(word: int, pc: int, rd: int, rs1: int, rs2: int,
+                   funct3: int, funct7: int) -> RiscvInstruction:
     arithmetic = {
         0x00: Opcode.FADD_S, 0x04: Opcode.FSUB_S,
         0x08: Opcode.FMUL_S, 0x0c: Opcode.FDIV_S,
@@ -254,7 +260,8 @@ def _decode_fp_alu(word, pc, rd, rs1, rs2, funct3, funct7):
     raise ValueError('unsupported floating-point encoding 0x%08x' % word)
 
 
-def _decode_fp_csr(word, pc, rd, rs1, funct3):
+def _decode_fp_csr(word: int, pc: int, rd: int, rs1: int,
+                   funct3: int) -> Optional[RiscvInstruction]:
     csr = word >> 20
     if csr not in (0x001, 0x002, 0x003) or funct3 == 0:
         return None
@@ -270,6 +277,6 @@ def _decode_fp_csr(word, pc, rd, rs1, funct3):
     raise ValueError('unsupported floating-point encoding 0x%08x' % word)
 
 
-def _sign_extend(value, width):
+def _sign_extend(value: int, width: int) -> int:
     sign = 1 << (width - 1)
     return (value ^ sign) - sign
