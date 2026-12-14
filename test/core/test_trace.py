@@ -55,7 +55,10 @@ class TestPerformanceTracer(unittest.TestCase):
             tracer.write_csv(path)
             with open(path) as handle:
                 rows = list(csv.reader(handle))
-            self.assertEqual(rows[0], list(PerformanceTracer.FIELDS))
+            # Read the header through the instance: a compiled class exposes
+            # class attributes as descriptors, so ``PerformanceTracer.FIELDS``
+            # is only reachable via instance or attribute lookup.
+            self.assertEqual(rows[0], list(tracer.FIELDS))
             self.assertEqual(len(rows), 2)
             self.assertEqual(rows[1][0], '1')
             self.assertEqual(rows[1][1], '1')

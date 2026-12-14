@@ -1,8 +1,11 @@
+from mypy_extensions import mypyc_attr
+
 from procsim.core.logging import get_logger
 
 log = get_logger('broadcast_bus')
 
 
+@mypyc_attr(allow_interpreted_subclasses=True)
 class BroadcastBus:
     """BroadcastBus coordinates publishing a message to all subscribers.
 

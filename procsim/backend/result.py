@@ -24,7 +24,11 @@ class Result:
 
     def __eq__(self, other):
         """Results are equal if they have equal tag and value attributes."""
-        return type(other) is type(self) and self.__dict__ == other.__dict__
+        return (type(other) is type(self)
+                and self.tag == other.tag
+                and self.value == other.value
+                and self.typ is other.typ
+                and self.flags == other.flags)
 
     def __repr__(self):
         return 'Result(%r, %r, %s)' % (self.tag, self.value, self.typ.__name__)

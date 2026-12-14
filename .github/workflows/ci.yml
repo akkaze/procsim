@@ -46,9 +46,12 @@ jobs:
       - name: Unit tests
         run: pytest test -q
 
-      - name: Unit tests with the pure Python decoder
-        env:
-          PROCSIM_NO_ACCEL: '1'
+      - name: Build the mypyc extension
+        run: |
+          pip install mypy
+          python setup.py build_ext --inplace
+
+      - name: Unit tests (mypyc build)
         run: pytest test -q
 
       - name: CLI smoke tests

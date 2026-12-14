@@ -12,7 +12,7 @@ CPU 内部 L1I/L1D Cache、AXI4 总线以及基于 Ramulator2 的 DDR4 DRAM 时�
 ### 环境要求
 
 - Python 3.12 或更高版本
-- Rust 工具链（可选，用于构建 Rust 指令解码加速器）
+- C 编译器（可选，仅用于把 `mypyc` 产物编成 C 扩展）
 
 ### 安装依赖
 
@@ -22,10 +22,10 @@ make install
 python3 -m pip install -r requirements.txt
 ```
 
-### 编译为 C 扩展加速（可选）
+### 编译为 C 扩展（可选）
 
-用 `mypyc` 把纯 Python 源码编译成 C 扩展，可显著缩短仿真耗时，功能与解释
-执行完全一致：
+用 `mypyc` 把纯 Python 源码编译成 C 扩展。功能、输出与统计结果和解释执行
+完全一致，两种模式下全量单元测试都通过：
 
 ```sh
 pip install mypy
@@ -37,7 +37,10 @@ python3 setup.py build_ext --inplace
 编译产物是与源文件同目录的 `.so`（已被 `.gitignore` 忽略），Python 会自动
 优先导入；删除这些 `.so` 或执行 `make clean-mypyc` 即回到解释执行。
 
-通过环境变量 `PROCSIM_NO_ACCEL=1` 可强制使用纯 Python 解码器，便于对比调试。
+少数模块刻意不参与编译（见 `setup.py`）：`__main__`（`python -m procsim` 需要
+源码）、`Clocked`/`Feedable`/`Flushable` 三个抽象 trait（mypyc 不允许解释型的
+子类继承已编译的 trait，而测试用它们做桩）、以及 Ramulator2 桥接层（测试需要
+替换模块级符号，编译后的模块无法被 monkeypatch）。
 
 ### 运行程序
 
