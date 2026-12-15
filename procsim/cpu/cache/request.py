@@ -62,6 +62,7 @@ class CacheAccess:
     address: int
     is_write: bool
     remaining_latency: int
+    issue_cycle: int
     counted: bool
     stage: str
     victim_way: Any
@@ -71,11 +72,12 @@ class CacheAccess:
     mshr: Optional[MSHR]
 
     def __init__(self, request: Any, access_latency: int,
-                 counted: bool = True) -> None:
+                 counted: bool = True, issue_cycle: int = 0) -> None:
         self.uid = request.uid
         self.address = request.address
         self.is_write = request.is_write
         self.remaining_latency = access_latency
+        self.issue_cycle = issue_cycle
         self.counted = counted
         self.stage = 'lookup'
         self.victim_way = None

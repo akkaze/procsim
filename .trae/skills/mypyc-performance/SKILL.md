@@ -95,6 +95,12 @@ description: procsim 项目自带的 mypyc 编译加速规范，覆盖构建流�
 ### 12. 命中路径上不要为"取一个 word"分配查找对象
 - `SetAssociativeCache.lookup()` 返回 `CacheLookup` 对象，`get()` 只是它的别名；`L1Cache._load_word/_store_word/_lookup` 每次都要这个对象。给 cache 加 `find(address) -> Optional[CacheLine]`、`word_at(word_address) -> Optional[int]`、`word_offset(address) -> int` 三个无分配方法后，原本每次读/写/查各一次的对象分配消失，`lookup()` 保留给外部 API 与测试。
 
+### 13. debug 关闭时，热路径日志仍有调用与参数构造成本
+- 项目的 `Logger.debug` 虽有 `_DEBUG_ENABLED` 门槛，但调用方仍会先构造 `**kwargs` 并执行一次方法调用；`L1Cache.self.log` 还是 `log.bind(cache=name)` 得到的 structlog bound logger，**绕过了 `Logger` 的快速门槛**。一次 i-cache 命中会调用 2 次 Fetch 日志和 3 次 L1 日志。
+- 处置：在热路径调用点直接写 `if debug_enabled(): log.debug(...)`，让 kwargs 与事件都不构造；不要只依赖 logger 内部的过滤。开启 debug 后仍走原 logger，事件名、字段和顺序不变。
+- 注意：验证日志时要在被测组件**构造之前**调用 `configure_logging(debug=True)`，因为 `bind()` 出来的 filtering logger 可能保留构造时的级别；否则会误判为日志被吞。
+- 实测：i-cache 命中往返（request+complete+read）由合入 `issue_cycle` 后的 1.14 µs 降至 0.73 µs；`Fetch.operate` 总耗时约 0.134 s → 0.108 s。
+
 ## 五、诊断技法
 
 > **硬规则：不要修改 `.venv` 里的 mypyc 源码。** 需要插桩时只在 `/tmp` 的纯源码副本上改；万不得已临时改动了 `.venv`，调试完必须立刻还原：改回原语句、把移走的 `.so` 移回原位、删掉 `__pycache__` 里对应的 `.pyc`，然后确认 `import` 又回到 `.so`。
@@ -145,6 +151,8 @@ PYTHONPATH=/tmp/procsim_mypy_pure_v2 .venv/bin/python setup.py build_ext --inpla
 | + 请求标识/缓存查找/ROB tag/指令注解 | 0.72s |
 | + opcode 值缓存（op_value）+ ClockEntry 原生类（编译） | 0.69s |
 | 同版本纯 Python（解码优化同时受益） | 1.14s |
+| + i-cache 往返记账合并与日志快路径（编译） | 0.67s |
+| 同版本纯 Python | 1.10s |
 
 注 1：早期"全 native 化收益为 0"的结论是"只 native 化、没配完整注解"的错误组合测得，已被微基准推翻，不要再引用。
 
@@ -170,6 +178,11 @@ PYTHONPATH=/tmp/procsim_mypy_pure_v2 .venv/bin/python setup.py build_ext --inpla
 5. **注解补齐**：`Instruction.DELAY`、各指令类的 `tag/operation/operand*/size/signed/vl/imm`、`Result` 四个字段、`_PipelineEntry`（去掉 `__slots__` 改字段注解）、`ClockEntry` 去 `@dataclass`。
 6. **LSQ 每拍重复劳动**：`entry.address` property 每拍每表项多次求值改成本地变量；`_overlaps_unknown` 先判空集；`completed_speculative_loads` 只在确实是投机 load 时才算地址集合。
 经验：这一阶段单项都只有 0.1–0.3 µs，靠"每指令出现次数 × 次数"取胜；判断值不值得做，先数清每指令调用次数（`cProfile` 的 `ncalls/指令数`）。
+
+注 6：0.69s → 0.67s 是 i-cache 请求/完成往返的两项削减：
+1. `CacheAccess` 自带 `issue_cycle`，移除每次访问都要插入、完成时再弹出的 `issue_cycles` 字典；`average_latency_cpu_cycles` 改从 `accesses` 里统计 outstanding，口径不变。该项单独跑端到端仍在 0.69–0.70s 噪声内，不要单独宣称收益。
+2. `L1Cache.request/complete/_lookup` 与 `Fetch._fill_requests/_fetch_next` 的日志在调用点用 `debug_enabled()` 挡住（陷阱 13），是本轮主要收益。合计使命中往返微基准 1.25 µs → 0.73 µs，端到端五轮中位数 0.69s → 0.67s；纯 Python 同时从 1.14s → 1.10s。
+未做"命中即绕过 request 队列"：默认 `outstanding_requests=4` 且启用预取，直接跳过会改变后续 miss 的提前发射与 MSHR 并行度，不属于无语义变化的优化。
 
 ## 八、维护（时刻补充）
 

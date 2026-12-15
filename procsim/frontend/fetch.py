@@ -151,7 +151,8 @@ class Fetch(Clocked):
             self.stall_reason = 'icache'
             return None
         self.pending_fetches.pop(0)
-        log.debug('fetch.cache_complete', pc=pending.address)
+        if debug_enabled():
+            log.debug('fetch.cache_complete', pc=pending.address)
         word = self.instruction_cache.read(pending.address, INSTRUCTION_BYTES)
         return self._decode_and_advance(word, pending.address)
 
@@ -168,11 +169,13 @@ class Fetch(Clocked):
             self.fetch_sequence += 1
             self._prefetch_next_line(address)
             if not self.instruction_cache.request(request):
-                log.debug('fetch.cache_blocked', pc=address)
+                if debug_enabled():
+                    log.debug('fetch.cache_blocked', pc=address)
                 return
             self.pending_fetches.append(request)
             self.pending_fetch_valid = True
-            log.debug('fetch.cache_request', pc=address)
+            if debug_enabled():
+                log.debug('fetch.cache_request', pc=address)
             self.request_pc = (address + INSTRUCTION_BYTES) & UINT32_MASK
 
     def _prefetch_next_line(self, address: int) -> None:

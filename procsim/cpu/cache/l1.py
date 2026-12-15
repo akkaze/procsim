@@ -1,7 +1,7 @@
 from typing import Any, Optional
 
 from procsim.core.clocked import Clocked
-from procsim.core.logging import get_logger
+from procsim.core.logging import debug_enabled, get_logger
 from procsim.cpu.cache.mshr import MSHR
 from procsim.cpu.cache.request import CacheAccess, CacheRequest, RequestId
 from procsim.cpu.cache.set_associative import WORD_BYTES, SetAssociativeCache
@@ -27,7 +27,6 @@ class L1Cache(Clocked):
     mshr_capacity: int
     accesses: dict[Any, CacheAccess]
     mshrs: dict[int, MSHR]
-    issue_cycles: dict[Any, int]
     n_accesses: int
     n_loads: int
     n_stores: int
@@ -62,7 +61,6 @@ class L1Cache(Clocked):
 
         self.accesses = {}
         self.mshrs = {}
-        self.issue_cycles = {}
         self.n_accesses = 0
         self.n_loads = 0
         self.n_stores = 0
@@ -114,28 +112,30 @@ class L1Cache(Clocked):
 
     def request(self, instruction: Any, counted: bool = True) -> bool:
         if instruction.uid in self.accesses:
-            self.log.debug('cache.request_blocked', uid=instruction.uid,
-                           address=instruction.address)
+            if debug_enabled():
+                self.log.debug('cache.request_blocked', uid=instruction.uid,
+                               address=instruction.address)
             return False
         if self.read_only and instruction.is_write:
             raise ValueError('instruction cache cannot accept writes')
         if not 0 <= instruction.address < len(self.backing):
             raise IndexError('cache address %r out of range' % instruction.address)
 
-        access = CacheAccess(instruction, self.access_latency, counted)
+        access = CacheAccess(instruction, self.access_latency, counted,
+                             issue_cycle=self.clock.n_ticks)
         self.accesses[access.uid] = access
-        self.issue_cycles[access.uid] = self.clock.n_ticks
         if counted:
             self.n_accesses += 1
             if access.is_write:
                 self.n_stores += 1
             else:
                 self.n_loads += 1
-        self.log.debug('cache.request',
-                       uid=access.uid,
-                       address=access.address,
-                       write=access.is_write,
-                       access_latency=self.access_latency)
+        if debug_enabled():
+            self.log.debug('cache.request',
+                           uid=access.uid,
+                           address=access.address,
+                           write=access.is_write,
+                           access_latency=self.access_latency)
         if self.access_latency == 0:
             self._lookup(access)
         return True
@@ -159,12 +159,12 @@ class L1Cache(Clocked):
         if access is None or access.stage != 'ready':
             return False
         if access.counted:
-            self.total_latency_cpu_cycles += (
-                self.clock.n_ticks - self.issue_cycles.pop(access.uid))
-        else:
-            self.issue_cycles.pop(access.uid, None)
+            self.total_latency_cpu_cycles += (self.clock.n_ticks
+                                              - access.issue_cycle)
         del self.accesses[access.uid]
-        self.log.debug('cache.complete', uid=access.uid, address=access.address)
+        if debug_enabled():
+            self.log.debug('cache.complete', uid=access.uid,
+                           address=access.address)
         return True
 
     def operate(self) -> None:
@@ -188,8 +188,8 @@ class L1Cache(Clocked):
 
     @property
     def average_latency_cpu_cycles(self) -> float:
-        outstanding = sum(1 for uid in self.issue_cycles
-                          if self.accesses[uid].counted)
+        outstanding = sum(1 for access in self.accesses.values()
+                          if access.counted)
         count = self.n_accesses - outstanding
         return self.total_latency_cpu_cycles / count if count else 0.0
 
@@ -221,15 +221,18 @@ class L1Cache(Clocked):
             if access.counted:
                 self.n_hits += 1
             access.stage = 'ready'
-            self.log.debug('cache.hit', uid=access.uid, address=access.address)
+            if debug_enabled():
+                self.log.debug('cache.hit', uid=access.uid,
+                               address=access.address)
             return
 
         if access.counted:
             self.n_misses += 1
         access.line_address = self.cache.line_address(access.address)
         access.stage = 'miss_wait'
-        self.log.debug('cache.miss', uid=access.uid, address=access.address,
-                       line_address=access.line_address)
+        if debug_enabled():
+            self.log.debug('cache.miss', uid=access.uid, address=access.address,
+                           line_address=access.line_address)
         self._track_miss(access)
 
     def _track_miss(self, access: CacheAccess) -> None:
