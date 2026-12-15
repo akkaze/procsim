@@ -1,3 +1,5 @@
+from typing import Any
+
 from procsim.backend.instructions.instruction import Instruction
 from procsim.backend.result import Result
 from procsim.isa.opcode import VECTOR_MOVES
@@ -7,6 +9,13 @@ from procsim.isa.vector import VLMAX, VECTOR_ALU_OPERATIONS, VectorValue
 
 class VectorInteger(Instruction):
     """RV32V integer operation on e32 elements with LMUL=1."""
+
+    tag: Any
+    operation: Any
+    vector: Any
+    operand: Any
+    vlmax: int
+    vl: int
 
     def __init__(self, tag, operation, vector, operand, vl, vlmax=VLMAX):
         super().__init__()

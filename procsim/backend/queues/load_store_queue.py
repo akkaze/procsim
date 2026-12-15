@@ -121,6 +121,7 @@ class LoadStoreQueue(PipelineStage):
             n_op += 1
 
             entry = self.current_queue[next_idx]
+            address = entry.address
             speculative = self.spec_exec[entry.uid]
             if ((speculative and entry.is_write)
                     or not entry.can_dispatch()):
@@ -131,13 +132,13 @@ class LoadStoreQueue(PipelineStage):
                           tag=entry.tag,
                           uid=entry.uid,
                           reason=reason,
-                          address=entry.address)
+                          address=address)
                 if entry.is_write and not speculative:
                     # A non-speculative store with an unresolved address blocks
                     # all younger accesses. A known address only blocks
                     # non-speculative overlaps; speculative loads may proceed
                     # and are validated when this store becomes ready.
-                    if entry.address is None:
+                    if address is None:
                         return
                     unk_addr.update(self._access_addresses(entry))
                 next_idx += 1
@@ -212,8 +213,10 @@ class LoadStoreQueue(PipelineStage):
                           uid=entry.uid,
                           address=entry.address)
 
+            track_load = (not entry.is_write
+                          and entry.uid in self.speculative_load_execution)
             load_addresses: Optional[set[int]] = (
-                self._access_addresses(entry) if not entry.is_write else None)
+                self._access_addresses(entry) if track_load else None)
             result = entry.execute(memory)  # type: ignore[call-arg]
             if timed and isinstance(entry, Store):
                 result = Result(entry.tag, entry.value)
@@ -221,14 +224,12 @@ class LoadStoreQueue(PipelineStage):
                       tag=entry.tag,
                       uid=entry.uid,
                       kind=type(entry).__name__.lower(),
-                      address=entry.address,
+                      address=address,
                       value=entry.value if isinstance(entry, Store) else result.value,
                       forwarded=entry.forwarded)
             if result:
                 self.broadcast_bus.publish(result)
-            if (not entry.is_write
-                    and entry.uid in self.speculative_load_execution
-                    and load_addresses is not None):
+            if track_load and load_addresses is not None:
                 self.completed_speculative_loads[entry.uid] = load_addresses
             self.speculative_load_execution.discard(entry.uid)
             del self.spec_exec[entry.uid]
@@ -253,6 +254,8 @@ class LoadStoreQueue(PipelineStage):
                 for byte_offset in range(entry.size)}
 
     def _overlaps_unknown(self, entry: Any, unknown: set[int]) -> bool:
+        if not unknown:
+            return False
         return bool(self._access_addresses(entry) & unknown)
 
     def _forward_value(self, index: int, load: Load) -> Optional[int]:

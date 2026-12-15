@@ -1,3 +1,5 @@
+from typing import Any
+
 from procsim.core.register import Register
 
 class Result:
@@ -16,7 +18,12 @@ class Result:
             (default Register)
     """
 
-    def __init__(self, tag, value, typ=Register, flags=0):
+    tag: Any
+    value: Any
+    typ: Any
+    flags: int
+
+    def __init__(self, tag, value, typ=Register, flags=0) -> None:
         self.tag = tag
         self.value = value
         self.typ = typ

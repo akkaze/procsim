@@ -1,3 +1,5 @@
+from typing import Any
+
 from procsim.backend.instructions.instruction import Instruction
 from procsim.backend.result import Result
 from procsim.isa.scalar import ALU_OPERATIONS, UINT32_MASK
@@ -11,6 +13,11 @@ class IntegerLogical(Instruction):
         operation: Binary operation name from ALU_OPERATIONS.
         operand_1, operand_2: Operands for the operation.
     """
+
+    tag: Any
+    operation: Any
+    operand_1: Any
+    operand_2: Any
 
     def __init__(self, tag, operation, operand_1, operand_2):
         super().__init__()

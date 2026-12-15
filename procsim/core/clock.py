@@ -1,18 +1,21 @@
 import structlog
 
-from dataclasses import dataclass
-
 from procsim.core.clocked import Clocked
 from procsim.core.logging import debug_enabled
 
 
-@dataclass
 class ClockEntry:
     """A registered component and the next time its clock edge fires."""
 
     component: Clocked
     period_fs: int
     next_fs: int
+
+    def __init__(self, component: Clocked, period_fs: int,
+                 next_fs: int) -> None:
+        self.component = component
+        self.period_fs = period_fs
+        self.next_fs = next_fs
 
 
 class Clock:

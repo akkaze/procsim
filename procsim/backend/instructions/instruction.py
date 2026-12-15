@@ -9,6 +9,8 @@ class Instruction:
             come from ``configs/default/cpu/pipeline.yaml``.
     """
 
+    DELAY: int
+
     def __init__(self) -> None:
         self.DELAY = 1
 

@@ -72,6 +72,7 @@ FP_CSR = frozenset((
     Opcode.FRCSR, Opcode.FSCSR, Opcode.FRRM, Opcode.FSRM,
     Opcode.FRFLAGS, Opcode.FSFLAGS, Opcode.FSRMI, Opcode.FSFLAGSI,
 ))
+FP_CSR_VALUES = frozenset(op.value for op in FP_CSR)
 FP_ALU = frozenset(FP_ARITHMETIC | FP_FUSED | FP_SIGN_INJECTION
                    | FP_MIN_MAX | FP_CONVERTS)
 FP_DESTINATION_F = frozenset((FP_ALU - FP_X_FROM_F) | FP_LOADS)

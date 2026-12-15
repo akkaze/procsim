@@ -1,4 +1,5 @@
 import abc
+from typing import Any
 
 from procsim.backend.instructions.instruction import Instruction
 from procsim.isa.scalar import UINT32_MASK
@@ -14,6 +15,15 @@ class MemoryAccess(Instruction):
         spec_exec: True if the Instruction is speculatively executed.
         imm: Byte offset added to the base address.
     """
+
+    tag: Any
+    base: Any
+    imm: int
+    burst_type: str
+    uid: Any
+    spec_exec: Any
+    forwarded: bool
+    memory_pending: bool
 
     def __init__(self, tag, base, uid=None, spec_exec=None, imm=0) -> None:
         super().__init__()

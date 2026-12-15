@@ -1,20 +1,44 @@
-from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 from procsim.cpu.cache.mshr import MSHR
 
 
-@dataclass(frozen=True)
 class RequestId:
     """Identity of a cache or lower-memory request.
 
     ``source`` names the requester, ``index`` separates concurrent requests
     from that source, and ``kind`` labels writebacks and fills.
+
+    The hash is computed once in the constructor: every request hashes its
+    identity several times while it sits in the cache dictionaries, and the
+    dataclass-generated hash re-hashed all three fields on each lookup.
     """
 
     source: str
     index: int
-    kind: Optional[str] = None
+    kind: Optional[str]
+    _hash: int
+
+    def __init__(self, source: str, index: int,
+                 kind: Optional[str] = None) -> None:
+        self.source = source
+        self.index = index
+        self.kind = kind
+        self._hash = hash((source, index, kind))
+
+    def __hash__(self) -> int:
+        return self._hash
+
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not RequestId:
+            return False
+        other = cast(RequestId, other)
+        return (self.source == other.source
+                and self.index == other.index
+                and self.kind == other.kind)
+
+    def __repr__(self) -> str:
+        return 'RequestId(%r, %r, %r)' % (self.source, self.index, self.kind)
 
 
 class CacheRequest:

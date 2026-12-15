@@ -79,6 +79,22 @@ description: procsim 项目自带的 mypyc 编译加速规范，覆盖构建流�
 - 处置：在该变量**第一次赋值处**显式声明 `operand: Any = None`（只在后续分支声明会触发 mypy `no-redef`），使整个函数作用域保持 Any。
 - 推论：给"可能承载立即数也可能承载 ROB tag/对象"的字段（imm、operand、value）加 `int` 注解前，先确认所有赋值点的类型。
 
+### 10. `@dataclass` 类当热路径字典键
+- 现象：`RequestId` 是 `@dataclass(frozen=True)`，一次 L1 命中往返里被哈希 5–6 次（`in`、两次插入、`get`、`pop`/`del`）。dataclass 生成的 `__hash__`/`__eq__`/`__init__` 都是解释型代码（`hash((a, b, c))` 每次重建元组再哈希三个字段），单次 `hash()` ≈ 0.12 µs，`RequestId('fetch', i)` 构造 ≈ 0.2 µs。
+- 处置：改成普通原生类（`-> None` + 类级字段注解）并把哈希**在构造时算好存进 `_hash`**，`__hash__` 直接返回该 int；`__eq__` 用 `type(other) is RequestId` + `typing.cast` 再逐字段比较（mypyc 对 `object` 的 `type() is` 收窄要用 cast 才稳）。语义（可哈希、值相等、不可变）保持。
+- 收益：L1 i-cache 命中往返（request+complete+read）约 1.96 µs，其中哈希与两次 `CacheLookup` 分配占比可观；`Fetch.operate` 组件耗时 -20%。
+
+### 11. `Enum.value` 是描述符调用，不是属性读
+- 现象：`Enum` 的 `value` 是 `enum.property`（DynamicClassAttribute 的替代实现），`op.value` 每次都进 `enum.py` 的解释型 `__get__`（≈0.2 µs）。解释型 profile 里 `enum.py:202(__get__)` 占 254k 次调用，来源是 `_classify`（`QUEUE_TYPE[op.value]`，每指令 3 次）、`instruction_delay`、`RiscvInstruction.__init__`、`fetch._decode_and_advance`。
+- 处置：
+  1. `RiscvInstruction` 构造时缓存 `self.op_value: int = op.value`，热路径（dispatch / commit / receive / fetch / decode）一律用 `op_value` 与 `*_VALUES` 集合、模块级 `_JAL = Opcode.JAL.value` 常量比较；
+  2. `QueueEntry` 增加 `op_value: int`（默认 0，在 feed 时写入），提交与 `receive` 不再访问 `entry.op`；
+  3. `_classify` 改成收 `op_value: int`，避免 `full()` 与 `feed()` 各算一次 `.value`。
+- 注意：`is`/`==` 比较 Enum 成员本身也会走 `EnumMeta.__get__`（`Opcode.JALR` 就是一次类属性查找），所以能用 int 常量就不要在热路径写 `op == Opcode.X`。
+
+### 12. 命中路径上不要为"取一个 word"分配查找对象
+- `SetAssociativeCache.lookup()` 返回 `CacheLookup` 对象，`get()` 只是它的别名；`L1Cache._load_word/_store_word/_lookup` 每次都要这个对象。给 cache 加 `find(address) -> Optional[CacheLine]`、`word_at(word_address) -> Optional[int]`、`word_offset(address) -> int` 三个无分配方法后，原本每次读/写/查各一次的对象分配消失，`lookup()` 保留给外部 API 与测试。
+
 ## 五、诊断技法
 
 > **硬规则：不要修改 `.venv` 里的 mypyc 源码。** 需要插桩时只在 `/tmp` 的纯源码副本上改；万不得已临时改动了 `.venv`，调试完必须立刻还原：改回原语句、把移走的 `.so` 移回原位、删掉 `__pycache__` 里对应的 `.pyc`，然后确认 `import` 又回到 `.so`。
@@ -126,7 +142,9 @@ PYTHONPATH=/tmp/procsim_mypy_pure_v2 .venv/bin/python setup.py build_ext --inpla
 | 同版本纯 Python | 1.25s |
 | + 解码/缓存/前端注解 + 去 dataclass 化（编译） | 0.83s |
 | + 每拍开销削减（Clock 快路径 / RS 轮询 / tracer） | 0.78s |
-| 同版本纯 Python（解码优化同时受益） | 1.18s |
+| + 请求标识/缓存查找/ROB tag/指令注解 | 0.72s |
+| + opcode 值缓存（op_value）+ ClockEntry 原生类（编译） | 0.69s |
+| 同版本纯 Python（解码优化同时受益） | 1.14s |
 
 注 1：早期"全 native 化收益为 0"的结论是"只 native 化、没配完整注解"的错误组合测得，已被微基准推翻，不要再引用。
 
@@ -143,6 +161,15 @@ PYTHONPATH=/tmp/procsim_mypy_pure_v2 .venv/bin/python setup.py build_ext --inpla
 2. `ReservationStation.operate` 原来为每个候选能力建 `{u for u in units if not u.full()}` 集合；改成顺序找第一个非满单元，语义一致（同能力单元等价）。
 3. `PerformanceTracer.operate` 每拍建 8 键 dict；改成局部变量 + 元组 `_last`。`BottleneckProfiler` 把 `processor.reorder_buffer/fetch` 等改成构造时缓存。
 4. 组件内多次访问的 `Any` 协作者（如 `self.memory`）在热函数开头缓存成局部变量。
+
+注 5：0.78s → 0.72s（-8%）与 0.72s → 0.69s（-4%）来自"每指令固定开销"，用解释型 cProfile（`/tmp` 无 `.so` 副本上跑 `-m cProfile -o`）定位比组件代理更省事：
+1. **`RequestId` 从 frozen dataclass 换成原生类 + 预存哈希**（陷阱 10）：一次 i-cache 命中往返 1.96 µs 里 5–6 次哈希，`Fetch.operate` 组件耗时 -20%。
+2. **缓存查找不再分配 `CacheLookup`**（陷阱 12）：`find/word_at/word_offset`。
+3. **ROB tag 字符串复用**：`'ROB' + str(slot)` 原来每指令在 dispatch/commit/advance 里重复构造，改为模块级 `_TAGS` 列表按槽位缓存。
+4. **`op.value` 描述符调用**（陷阱 11）：`RiscvInstruction.op_value` + `QueueEntry.op_value` + `*_VALUES`，每指令省 6–8 次 `enum.property.__get__`。
+5. **注解补齐**：`Instruction.DELAY`、各指令类的 `tag/operation/operand*/size/signed/vl/imm`、`Result` 四个字段、`_PipelineEntry`（去掉 `__slots__` 改字段注解）、`ClockEntry` 去 `@dataclass`。
+6. **LSQ 每拍重复劳动**：`entry.address` property 每拍每表项多次求值改成本地变量；`_overlaps_unknown` 先判空集；`completed_speculative_loads` 只在确实是投机 load 时才算地址集合。
+经验：这一阶段单项都只有 0.1–0.3 µs，靠"每指令出现次数 × 次数"取胜；判断值不值得做，先数清每指令调用次数（`cProfile` 的 `ncalls/指令数`）。
 
 ## 八、维护（时刻补充）
 

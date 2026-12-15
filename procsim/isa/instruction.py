@@ -134,6 +134,7 @@ def _register_name(prefix: str, index: int) -> str:
 
 class RiscvInstruction:
     op: Opcode
+    op_value: int
     pc: int
     rd: Optional[str]
     rs1: Optional[str]
@@ -158,6 +159,9 @@ class RiscvInstruction:
         (mnemonic, rd_prefix, rs1_prefix, rs2_prefix, rs3_prefix, vector,
          layout) = _OPCODE_INFO[op.value]
         self.op = op
+        # Cached opcode value: ``op.value`` goes through the Enum descriptor,
+        # which is a Python-level call in every dispatch, execute and commit.
+        self.op_value = op.value
         self.pc = pc
         self.rd = None if rd is None else _register_name(rd_prefix, rd)
         self.rs1 = None if rs1 is None else _register_name(rs1_prefix, rs1)

@@ -78,6 +78,25 @@ class SetAssociativeCache:
                 return CacheLookup(way, line, offset)
         return CacheLookup(None, None, offset)
 
+    def find(self, address: int) -> Optional[CacheLine]:
+        """Return the cached line covering address, or None on a miss."""
+        index, tag, _ = self._split(address)
+        for line in self.sets[index]:
+            if line is not None and line.tag == tag:
+                return line
+        return None
+
+    def word_at(self, word_address: int) -> Optional[int]:
+        """Return the cached word, or None when its line is not installed."""
+        line = self.find(word_address)
+        if line is None:
+            return None
+        return line.data[self.word_offset(word_address)]
+
+    def word_offset(self, address: int) -> int:
+        """Return the word index of address inside its cache line."""
+        return address // self.word_size_bytes % self.words_per_line
+
     def touch(self, line: CacheLine) -> None:
         self.time += 1
         line.last_used = self.time

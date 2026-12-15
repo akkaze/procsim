@@ -37,12 +37,19 @@ from procsim.core.end_of_program import EndOfProgram
 from procsim.isa.fp import FFLAGS_MASK, FloatState
 from procsim.isa.instruction import RiscvInstruction
 from procsim.isa.opcode import (
-    FP_CSR,
+    FP_CSR_VALUES,
     VECTOR_VI_ALU,
     VECTOR_VV_ALU,
     VECTOR_VX_ALU,
     Opcode,
 )
+
+# Opcode values compared on the dispatch and commit paths. Comparing the
+# cached integer value avoids the Enum descriptor call on every instruction.
+_JAL = Opcode.JAL.value
+_JALR = Opcode.JALR.value
+_AUIPC = Opcode.AUIPC.value
+_VMV_V_I = Opcode.VMV_V_I.value
 from procsim.isa.scalar import (
     LOAD_SIZES,
     SIGNED_LOADS,
@@ -54,6 +61,18 @@ from procsim.core.logging import get_logger
 from procsim.core.pipeline_stage import PipelineStage
 
 log = get_logger('reorder_buffer')
+
+# ROB tags are rebuilt on every dispatch, commit and head advance. Slot ids
+# cycle through the capacity of the ROB, so reuse the strings instead of
+# re-running the same str() and concatenation for each instruction.
+_TAGS: list[str] = []
+
+
+def _tag(queue_id: int) -> str:
+    """Return the ROB tag of a queue slot, reusing cached strings."""
+    while queue_id >= len(_TAGS):
+        _TAGS.append('ROB' + str(len(_TAGS)))
+    return _TAGS[queue_id]
 
 
 class ReorderBuffer(PipelineStage):
@@ -156,7 +175,8 @@ class ReorderBuffer(PipelineStage):
         self.n_issued += 1
 
         op = front_end_ins.op
-        kind = DISPATCH_KIND[op.value]
+        op_value = front_end_ins.op_value
+        kind = DISPATCH_KIND[op_value]
         queue_id = self._get_queue_id()
         back_end_ins: Any = None
 
@@ -180,14 +200,14 @@ class ReorderBuffer(PipelineStage):
             queue_entry.control_ready = False
             self.spec_exec = True
         elif kind == KIND_JUMP:
-            if op == Opcode.JALR:
+            if op_value == _JALR:
                 back_end_ins = JumpRegister(
                     queue_id,
                     self._translate_operand(front_end_ins.rs1, register_values),
                     front_end_ins.imm)
             queue_entry = self._link_entry(
                 front_end_ins, queue_id, 'jump', done=True)
-            if op == Opcode.JALR:
+            if op_value == _JALR:
                 queue_entry.control_ready = False
         elif kind == KIND_LOAD:
             uid = self._next_memory_uid()
@@ -295,7 +315,7 @@ class ReorderBuffer(PipelineStage):
             if op in VECTOR_VV_ALU or op in VECTOR_VX_ALU:
                 operand = self._translate_operand(front_end_ins.rs1,
                                                   register_values)
-            elif op in VECTOR_VI_ALU or op == Opcode.VMV_V_I:
+            elif op in VECTOR_VI_ALU or op_value == _VMV_V_I:
                 operand = front_end_ins.imm
             else:
                 operand = self._translate_operand(front_end_ins.rs1,
@@ -334,7 +354,7 @@ class ReorderBuffer(PipelineStage):
                                      spec_exec=self.spec_exec)
             queue_entry.uid = uid
         else:
-            operand_1 = (front_end_ins.pc if op == Opcode.AUIPC
+            operand_1 = (front_end_ins.pc if op_value == _AUIPC
                          else self._translate_operand(front_end_ins.rs1,
                                                       register_values))
             if front_end_ins.rs2 is None:
@@ -347,11 +367,12 @@ class ReorderBuffer(PipelineStage):
 
         queue_entry.pc = front_end_ins.pc
         queue_entry.op = op
+        queue_entry.op_value = op_value
         if back_end_ins is not None:
             back_end_ins.DELAY = self.timing.instruction_delay(op)
         self.future_queue[queue_id] = queue_entry
 
-        typ = self._classify(op)
+        typ = self._classify(op_value)
         if typ == self.REGISTER:
             self.reservation_station.feed(back_end_ins)
         elif typ == self.MEMORY:
@@ -368,7 +389,7 @@ class ReorderBuffer(PipelineStage):
         """Return True if the ReorderBuffer cannot accept the instruction."""
         if self.future_tail_id is None:
             return True
-        typ = self._classify(front_end_ins.op)
+        typ = self._classify(front_end_ins.op_value)
         if typ == self.REGISTER:
             return self.reservation_station.full()
         if typ == self.MEMORY:
@@ -395,7 +416,7 @@ class ReorderBuffer(PipelineStage):
             if n_commit == self.width:
                 break
 
-            id = self.ID_PREFIX + str(self.current_head_id)
+            id = _tag(self.current_head_id)
             head = self.current_queue[id]
             if not head.done or not head.control_ready or head.spec_exec:
                 self.commit_block_reason = ('not_done' if not head.done
@@ -419,7 +440,7 @@ class ReorderBuffer(PipelineStage):
             elif head.kind == 'halt':
                 log.debug('reorder_buffer.commit', tag=id, kind='halt')
                 raise EndOfProgram()
-            elif head.op == Opcode.JALR:
+            elif head.op_value == _JALR:
                 committed = self._process_jump_entry(head)
                 log.debug('reorder_buffer.commit', tag=id, kind='jump')
             elif head.kind == 'vector_config':
@@ -428,7 +449,7 @@ class ReorderBuffer(PipelineStage):
                     self.committed_vector_state = head.vector_state
                 log.debug('reorder_buffer.commit', tag=id,
                           kind='vector_config')
-            elif head.op in FP_CSR:
+            elif head.op_value in FP_CSR_VALUES:
                 committed = self._process_fp_csr_entry(head)
                 log.debug('reorder_buffer.commit', tag=id, kind='fp_csr')
             else:
@@ -463,7 +484,7 @@ class ReorderBuffer(PipelineStage):
         if entry.kind == 'branch':
             entry.value.actually_taken = result.value
             entry.control_ready = True
-        elif entry.op == Opcode.JALR:
+        elif entry.op_value == _JALR:
             entry.branch_target = result.value
             entry.control_ready = True
         elif entry.kind == 'fp_csr':
@@ -562,7 +583,7 @@ class ReorderBuffer(PipelineStage):
                               spec_exec=self.spec_exec)
         self.register_alias_table[rd] = queue_id
         value = None
-        if front_end_ins.op in (Opcode.JAL, Opcode.JALR):
+        if front_end_ins.op_value in (_JAL, _JALR):
             # The link value of JAL/JALR is known without execution.
             value = (front_end_ins.pc + 4) & UINT32_MASK
         return QueueEntry(dest=rd, value=value, done=done, kind=kind,
@@ -573,8 +594,8 @@ class ReorderBuffer(PipelineStage):
         self.memory_uid += 1
         return uid
 
-    def _classify(self, op: Opcode) -> int:
-        return QUEUE_TYPE[op.value]
+    def _classify(self, op_value: int) -> int:
+        return QUEUE_TYPE[op_value]
 
     def _vector_avl(self, front_end_ins: RiscvInstruction,
                     register_values: dict[str, Any]) -> int:
@@ -595,7 +616,7 @@ class ReorderBuffer(PipelineStage):
 
     def _get_queue_id(self) -> str:
         assert self.future_tail_id is not None, 'No free slot in ROB'
-        id = self.ID_PREFIX + str(self.future_tail_id)
+        id = _tag(self.future_tail_id)
         if self.future_head_id is None:
             self.future_head_id = self.future_tail_id
         self.future_tail_id = (self.future_tail_id + 1) % self.CAPACITY
@@ -657,7 +678,7 @@ class ReorderBuffer(PipelineStage):
     def _advance_head(self) -> None:
         head_id = self.current_head_id
         assert head_id is not None
-        id = self.ID_PREFIX + str(head_id)
+        id = _tag(head_id)
         del self.current_queue[id]
         del self.future_queue[id]
         if self.future_tail_id is None:
@@ -678,7 +699,9 @@ class ReorderBuffer(PipelineStage):
             register_file = self._register_file_for(entry.dest)
             if not register_file.request_write(entry.dest, entry.value):
                 return False
-            id = self.ID_PREFIX + str(self.current_head_id)
+            head_id = self.current_head_id
+            assert head_id is not None
+            id = _tag(head_id)
             if self.register_alias_table.get(entry.dest) == id:
                 del self.register_alias_table[entry.dest]
         if entry.flags:
@@ -689,7 +712,9 @@ class ReorderBuffer(PipelineStage):
 
     def _process_fp_csr_entry(self, entry: QueueEntry) -> bool:
         """Execute an fcsr access in program order, at commit."""
-        id = self.ID_PREFIX + str(self.current_head_id)
+        head_id = self.current_head_id
+        assert head_id is not None
+        id = _tag(head_id)
         old_fcsr = self.fp_state.fcsr
         entry.value = self._apply_fp_csr(entry.op, entry.csr_operand or 0,
                                          old_fcsr)
@@ -725,21 +750,21 @@ class ReorderBuffer(PipelineStage):
         if self.branch_predictor is not None:
             self.branch_predictor.receive(entry.value.addr,
                                           entry.value.actually_taken)
+        head_id = self.current_head_id
         log.debug('reorder_buffer.branch_resolved',
-                  tag=self.ID_PREFIX + str(self.current_head_id),
+                  tag=_tag(head_id) if head_id is not None else None,
                   pc=entry.value.addr,
                   predicted_taken=entry.value.taken,
                   actually_taken=entry.value.actually_taken,
                   correct=entry.value.taken == entry.value.actually_taken)
         if entry.value.taken == entry.value.actually_taken:
             self.n_branch_correct += 1
-            head_id = self.current_head_id
             assert head_id is not None
             id = (head_id + 1) % self.CAPACITY
             self.spec_exec = False
 
             while id != self.current_head_id and id != self.future_tail_id:
-                following = self.future_queue[self.ID_PREFIX + str(id)]
+                following = self.future_queue[_tag(id)]
                 following.spec_exec = False
                 if following.kind in ('load', 'store', 'vector_load',
                                       'vector_store'):

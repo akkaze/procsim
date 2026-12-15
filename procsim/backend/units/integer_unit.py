@@ -1,3 +1,5 @@
+from typing import Any
+
 from procsim.backend.units.execution_unit import ExecutionUnit
 from procsim.backend.instructions.scalar.integer_logical import IntegerLogical
 from procsim.core.logging import get_logger
@@ -8,9 +10,10 @@ log = get_logger('integer_unit')
 class _PipelineEntry:
     """One in-flight instruction and its remaining pipeline latency."""
 
-    __slots__ = ('instruction', 'remaining')
+    instruction: Any
+    remaining: int
 
-    def __init__(self, instruction, remaining):
+    def __init__(self, instruction, remaining) -> None:
         self.instruction = instruction
         self.remaining = remaining
 

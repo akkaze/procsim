@@ -9,6 +9,7 @@ class QueueEntry:
     done: bool
     kind: Optional[str]
     op: Any
+    op_value: int
     spec_exec: bool
     uid: Optional[int]
     control_ready: bool
@@ -26,6 +27,7 @@ class QueueEntry:
         self.done = done
         self.kind = kind
         self.op = None
+        self.op_value = 0
         self.spec_exec = spec_exec
         self.uid = None
         self.control_ready = True

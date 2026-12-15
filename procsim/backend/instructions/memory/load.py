@@ -15,6 +15,9 @@ class Load(MemoryAccess):
 
     is_write = False
 
+    size: int
+    signed: bool
+
     def __init__(self, tag, address, uid=None, spec_exec=None, imm=0,
                  size=4, signed=True):
         super().__init__(tag, address, uid, spec_exec, imm)

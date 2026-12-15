@@ -1,3 +1,5 @@
+from typing import Any
+
 from procsim.backend.instructions.instruction import Instruction
 from procsim.backend.result import Result
 from procsim.isa.fp import FP_OPERATIONS
@@ -13,6 +15,12 @@ class Floating(Instruction):
     Operands are 32-bit bit patterns or ROB tags. Unused source positions stay
     ``None`` so that unary and fused operations share one instruction class.
     """
+
+    tag: Any
+    operation: Any
+    operand_1: Any
+    operand_2: Any
+    operand_3: Any
 
     def __init__(self, tag, operation, operand_1=None, operand_2=None,
                  operand_3=None):

@@ -5,6 +5,8 @@ from procsim.isa.scalar import UINT32_MASK
 class VectorStore(Store):
     """Unit-stride vse32.v store consuming one 32-bit element per lane."""
 
+    vl: int
+
     def __init__(self, tag, address, value, uid=None, spec_exec=None, imm=0,
                  vl=0):
         super().__init__(tag, address, value, uid, spec_exec, imm, size=4)

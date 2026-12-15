@@ -1,3 +1,5 @@
+from typing import Any
+
 from procsim.backend.instructions.scalar.branch import Branch
 from procsim.backend.result import Result
 from procsim.isa.scalar import UINT32_MASK
@@ -14,6 +16,10 @@ class JumpRegister(Branch):
         operand: Value of the base register or its ROB tag.
         imm: Sign-extended byte offset.
     """
+
+    tag: Any
+    operand: Any
+    imm: int
 
     def __init__(self, tag, operand, imm):
         super().__init__()

@@ -151,6 +151,6 @@ def _decode(fetched: FetchedInstruction,
     if fetched.instruction is not None:
         return fetched.instruction
     decoded = decode_instruction(fetched.instruction_word, fetched.pc, isa)
-    if decoded.op.value in CONDITIONAL_BRANCH_VALUES:
+    if decoded.op_value in CONDITIONAL_BRANCH_VALUES:
         decoded.branch_info = fetched.branch_info
     return decoded

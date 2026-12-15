@@ -198,26 +198,26 @@ class L1Cache(Clocked):
         return len(self.mshrs)
 
     def _load_word(self, word_address: int) -> int:
-        entry = self.cache.get(word_address)
-        if entry.line is None:
-            # Forwarding and critical-word-first reads use architectural data
-            # until the remaining WRAP beats install the complete line.
-            return self.backing.read(word_address, WORD_BYTES)
-        return entry.line.data[entry.offset]
+        word = self.cache.word_at(word_address)
+        if word is not None:
+            return word
+        # Forwarding and critical-word-first reads use architectural data
+        # until the remaining WRAP beats install the complete line.
+        return self.backing.read(word_address, WORD_BYTES)
 
     def _store_word(self, word_address: int, value: int) -> None:
-        entry = self.cache.get(word_address)
-        if entry.line is None:
+        line = self.cache.find(word_address)
+        if line is None:
             self.backing.write(word_address, value, WORD_BYTES)
             return
-        entry.line.data[entry.offset] = value
-        entry.line.dirty = True
+        line.data[self.cache.word_offset(word_address)] = value
+        line.dirty = True
         self.backing.write(word_address, value, WORD_BYTES)
 
     def _lookup(self, access: CacheAccess) -> None:
-        entry = self.cache.lookup(access.address)
-        if entry.line is not None:
-            self.cache.touch(entry.line)
+        line = self.cache.find(access.address)
+        if line is not None:
+            self.cache.touch(line)
             if access.counted:
                 self.n_hits += 1
             access.stage = 'ready'

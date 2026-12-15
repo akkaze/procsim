@@ -1,3 +1,5 @@
+from typing import Any
+
 from procsim.backend.instructions.scalar.branch import Branch
 from procsim.backend.result import Result
 from procsim.isa.scalar import BRANCH_OPERATIONS
@@ -11,6 +13,11 @@ class Conditional(Branch):
         operation: Branch condition name from BRANCH_OPERATIONS.
         operand_1, operand_2: Operands for the condition.
     """
+
+    tag: Any
+    operation: Any
+    operand_1: Any
+    operand_2: Any
 
     def __init__(self, tag, operation, operand_1, operand_2):
         super().__init__()

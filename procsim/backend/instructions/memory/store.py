@@ -1,3 +1,5 @@
+from typing import Any
+
 from procsim.backend.instructions.memory.memory_access import MemoryAccess
 
 
@@ -12,6 +14,9 @@ class Store(MemoryAccess):
     """
 
     is_write = True
+
+    value: Any
+    size: int
 
     def __init__(self, tag, address, value, uid=None, spec_exec=None, imm=0,
                  size=4) -> None:

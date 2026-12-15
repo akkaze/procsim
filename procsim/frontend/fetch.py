@@ -13,6 +13,11 @@ log = get_logger('fetch')
 
 INSTRUCTION_BYTES = 4
 
+# Opcode values compared while fetching. The cached integer value avoids the
+# Enum descriptor call for every fetched instruction.
+_JAL = Opcode.JAL.value
+_JALR = Opcode.JALR.value
+
 
 class Fetch(Clocked):
     """Fetch RV32IM/RV32F/RVV instructions from the unified memory at the PC.
@@ -193,7 +198,7 @@ class Fetch(Clocked):
                       instruction=fetched.instruction_str)
 
         next_pc = (address + INSTRUCTION_BYTES) & UINT32_MASK
-        if instruction.op.value in CONDITIONAL_BRANCH_VALUES:
+        if instruction.op_value in CONDITIONAL_BRANCH_VALUES:
             branch_info = self.branch_predictor.predict(instruction)
             instruction.branch_info = branch_info
             fetched.branch_info = branch_info
@@ -208,17 +213,17 @@ class Fetch(Clocked):
                 self._redirect(next_pc)
             else:
                 self.next_pc = next_pc
-        elif instruction.op == Opcode.JAL:
+        elif instruction.op_value == _JAL:
             next_pc = (address + instruction.imm) & UINT32_MASK
             self.reg_file['pc'] = next_pc
             log.debug('fetch.jump', pc=address, target=next_pc)
             self._redirect(next_pc)
-        elif instruction.op == Opcode.JALR:
+        elif instruction.op_value == _JALR:
             # The target is not known until the register is read.
             self.stalled = True
             self._discard_pending(address)
             log.debug('fetch.jalr_stall', pc=address)
-        elif instruction.op.value in HALT_VALUES:
+        elif instruction.op_value in HALT_VALUES:
             # Stop fetching past the terminating instruction.
             self.stalled = True
             self._discard_pending(address)
