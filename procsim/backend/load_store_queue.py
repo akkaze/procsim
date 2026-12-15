@@ -1,4 +1,5 @@
 from copy import copy
+from typing import Any, Optional
 
 from procsim.backend.instructions.memory.memory_access import MemoryAccess
 from procsim.backend.instructions.memory.load import Load
@@ -24,7 +25,26 @@ class LoadStoreQueue(PipelineStage, Subscriber):
         data_forwarding: If True, Stores forward results to later Loads.
     """
 
-    def __init__(self, memory, broadcast_bus, capacity=32, width=4, data_forwarding=True, bypassing=True):
+    CAPACITY: int
+    width: int
+    memory: Any
+    broadcast_bus: Any
+    spec_exec: dict[int, Any]
+    current_queue: list[Any]
+    future_queue: list[Any]
+    data_forwarding: bool
+    bypassing: bool
+    completed_speculative_loads: dict[int, set[int]]
+    speculative_load_execution: set[int]
+    cancelled_memory: list[Any]
+    violation_uid: Optional[int]
+    memory_order_violation_handler: Any
+    n_forwarded_loads: int
+    stall_reason: Optional[str]
+
+    def __init__(self, memory: Any, broadcast_bus: Any, capacity: int = 32,
+                 width: int = 4, data_forwarding: bool = True,
+                 bypassing: bool = True) -> None:
         super().__init__()
         if capacity < 1:
             raise ValueError('capacity must be >= 1')
@@ -45,7 +65,7 @@ class LoadStoreQueue(PipelineStage, Subscriber):
         self.n_forwarded_loads = 0
         self.stall_reason = None
 
-    def feed(self, instruction):
+    def feed(self, instruction: MemoryAccess) -> None:
         """Insert a MemoryAccess Instruction into the LoadStoreQueue.
 
         Args:
@@ -64,7 +84,7 @@ class LoadStoreQueue(PipelineStage, Subscriber):
                   speculative=instruction.spec_exec,
                   queued=len(self.future_queue))
 
-    def speculative_execution_off(self, uid):
+    def speculative_execution_off(self, uid: int) -> None:
         """Turn off the speculative execution status of an Instruction.
 
         Args:
@@ -74,7 +94,7 @@ class LoadStoreQueue(PipelineStage, Subscriber):
             self.spec_exec[uid] = False
         log.debug('load_store_queue.non_speculative', uid=uid)
 
-    def full(self):
+    def full(self) -> bool:
         """Return True if the LoadStoreQueue is full.
 
         Returns:
@@ -82,7 +102,7 @@ class LoadStoreQueue(PipelineStage, Subscriber):
         """
         return len(self.future_queue) == self.CAPACITY
 
-    def operate(self):
+    def operate(self) -> None:
         for entry in self.cancelled_memory[:]:
             if self.memory.complete(entry):
                 log.debug('load_store_queue.cancelled_complete',
@@ -191,9 +211,9 @@ class LoadStoreQueue(PipelineStage, Subscriber):
                           uid=entry.uid,
                           address=entry.address)
 
-            load_addresses = (self._access_addresses(entry)
-                              if not entry.is_write else None)
-            result = entry.execute(self.memory)
+            load_addresses: Optional[set[int]] = (
+                self._access_addresses(entry) if not entry.is_write else None)
+            result = entry.execute(self.memory)  # type: ignore[call-arg]
             if isinstance(entry, Store) and self.memory.is_timed:
                 result = Result(entry.tag, entry.value)
             log.debug('load_store_queue.execute',
@@ -206,7 +226,8 @@ class LoadStoreQueue(PipelineStage, Subscriber):
             if result:
                 self.broadcast_bus.publish(result)
             if (not entry.is_write
-                    and entry.uid in self.speculative_load_execution):
+                    and entry.uid in self.speculative_load_execution
+                    and load_addresses is not None):
                 self.completed_speculative_loads[entry.uid] = load_addresses
             self.speculative_load_execution.discard(entry.uid)
             del self.spec_exec[entry.uid]
@@ -219,19 +240,21 @@ class LoadStoreQueue(PipelineStage, Subscriber):
             if not self.bypassing and isinstance(entry, Store):
                 return
 
-    def _access_addresses(self, entry):
+    def _access_addresses(self, entry: Any) -> set[int]:
         """Return every byte address touched by a scalar or vector access."""
+        address = entry.address
+        assert address is not None
         if isinstance(entry, (VectorLoad, VectorStore)):
-            return {(entry.address + 4 * index + byte_offset) & 0xffffffff
+            return {(address + 4 * index + byte_offset) & 0xffffffff
                     for index in range(entry.vl)
                     for byte_offset in range(4)}
-        return {(entry.address + byte_offset) & 0xffffffff
+        return {(address + byte_offset) & 0xffffffff
                 for byte_offset in range(entry.size)}
 
-    def _overlaps_unknown(self, entry, unknown):
+    def _overlaps_unknown(self, entry: Any, unknown: set[int]) -> bool:
         return bool(self._access_addresses(entry) & unknown)
 
-    def _forward_value(self, index, load):
+    def _forward_value(self, index: int, load: Load) -> Optional[int]:
         """Return the load value from older Stores, or None if not covered.
 
         Stores that have not executed yet still hold their source operand, so
@@ -240,21 +263,26 @@ class LoadStoreQueue(PipelineStage, Subscriber):
         partial coverage falls back to the normal load path.
         """
         value = 0
+        load_address = load.address
+        assert load_address is not None
         for offset in range(load.size):
-            address = (load.address + offset) & UINT32_MASK
+            address = (load_address + offset) & UINT32_MASK
             store = self._covering_store(index, address)
             if store is None:
                 return None
-            shift = 8 * ((address - store.address) & UINT32_MASK)
+            store_address = store.address
+            assert store_address is not None
+            shift = 8 * ((address - store_address) & UINT32_MASK)
             value |= ((store.value >> shift) & 0xff) << (8 * offset)
         if load.signed and load.size < 4:
             sign = 1 << (8 * load.size - 1)
             value = (value ^ sign) - sign
         return value & UINT32_MASK
 
-    def _covering_store(self, index, address):
+    def _covering_store(self, index: int, address: int) -> Any:
         """Return the youngest older Store whose bytes include address."""
-        for entry in reversed(self.current_queue[:index]):
+        for i in range(index - 1, -1, -1):
+            entry = self.current_queue[i]
             if (isinstance(entry, Store) and entry.address is not None
                     and entry.address <= address
                     < entry.address + entry.size):
@@ -263,14 +291,15 @@ class LoadStoreQueue(PipelineStage, Subscriber):
                 return entry if isinstance(entry.value, int) else None
         return None
 
-    def _find_memory_order_violation(self, store):
+    def _find_memory_order_violation(self,
+                                     store: MemoryAccess) -> Optional[int]:
         store_addresses = self._access_addresses(store)
         violations = [uid for uid, load_addresses
                       in self.completed_speculative_loads.items()
                       if uid > store.uid and store_addresses & load_addresses]
         return min(violations) if violations else None
 
-    def _data_forward(self, ins):
+    def _data_forward(self, ins: MemoryAccess) -> None:
         """Forward a scalar Store value to scalar Load instructions."""
         if type(ins) is not Store:
             return
@@ -285,21 +314,21 @@ class LoadStoreQueue(PipelineStage, Subscriber):
                           address=ins.address,
                           value=ins.value)
 
-    def trigger(self):
+    def trigger(self) -> None:
         """Free up queue space by removing the executed Instructions."""
         self.current_queue = self.future_queue
         self.future_queue = copy(self.current_queue)
 
-    def receive(self, result):
+    def receive(self, result: Result) -> None:
         for instruction in self.current_queue:
             instruction.receive(result)
 
-    def commit(self, uid):
+    def commit(self, uid: int) -> None:
         """Discard replay metadata after the corresponding load commits."""
         self.completed_speculative_loads.pop(uid, None)
         self.speculative_load_execution.discard(uid)
 
-    def flush(self, uids=None):
+    def flush(self, uids: Any = None) -> None:  # type: ignore[override]
         """Flush speculative entries, or exactly the supplied replay UIDs."""
         log.debug('load_store_queue.flush',
                   queued=len(self.future_queue),

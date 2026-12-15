@@ -1,8 +1,7 @@
-from collections import defaultdict
 from copy import copy
-from itertools import filterfalse
-import inspect
+from typing import Any
 
+from procsim.backend.result import Result
 from procsim.backend.subscriber import Subscriber
 from procsim.core.logging import get_logger
 from procsim.core.pipeline_stage import PipelineStage
@@ -18,17 +17,25 @@ class ReservationStation(PipelineStage, Subscriber):
             within the ReservationStation at any one time.)
     """
 
-    def __init__(self, capacity=32, width=4):
+    CAPACITY: int
+    width: int
+    execution_units: Any
+    current_buffer: list[Any]
+    future_buffer: list[Any]
+    _caps_cache: dict[type, tuple[Any, ...]]
+
+    def __init__(self, capacity: int = 32, width: int = 4) -> None:
         super().__init__()
-        self.execution_units = defaultdict(set)
+        self.execution_units = {}
         if capacity < 1:
             raise ValueError('capacity must be >= 1')
         self.CAPACITY = capacity
         self.width = width
         self.current_buffer = []
         self.future_buffer = []
+        self._caps_cache = {}
 
-    def feed(self, instruction):
+    def feed(self, instruction: Any) -> None:
         """Insert an Instruction into the ReservationStation.
 
         Args:
@@ -41,7 +48,7 @@ class ReservationStation(PipelineStage, Subscriber):
                   tag=instruction.tag,
                   buffered=len(self.future_buffer))
 
-    def full(self):
+    def full(self) -> bool:
         """Return True if the ReservationStation is full.
 
         Returns:
@@ -50,7 +57,7 @@ class ReservationStation(PipelineStage, Subscriber):
         """
         return len(self.future_buffer) == self.CAPACITY
 
-    def operate(self):
+    def operate(self) -> None:
         """Issue fed Instructions to capable and non-full ExecutionUnits.
 
         Raises:
@@ -64,12 +71,19 @@ class ReservationStation(PipelineStage, Subscriber):
                 break
             if not instruction.can_dispatch():
                 continue
-            exist = False
-            for cap in inspect.getmro(type(instruction)):
-                units = self.execution_units[cap]
-                exist = exist or units
-
-                idle = {u for u in units if not u.full()}
+            # Resolve the capable classes once per concrete instruction type.
+            # ``type(...).__mro__`` is used instead of isinstance because mypyc
+            # corrupts ABCMeta's subclass caches for compiled classes after
+            # some simulation runs, making isinstance unreliable here.
+            cls = type(instruction)
+            caps = self._caps_cache.get(cls)
+            if caps is None:
+                caps = tuple(cap for cap in cls.__mro__
+                             if cap in self.execution_units)
+                self._caps_cache[cls] = caps
+            assert caps, 'Instruction %r has no ExecutionUnit' % instruction
+            for cap in caps:
+                idle = {u for u in self.execution_units[cap] if not u.full()}
                 if idle:
                     unit = next(iter(idle))
                     unit.feed(instruction)
@@ -81,23 +95,24 @@ class ReservationStation(PipelineStage, Subscriber):
                               unit_id=id(unit),
                               buffered=len(self.future_buffer))
                     break
-            assert exist, 'Instruction %r has no ExecutionUnit' % instruction
 
-    def trigger(self):
+    def trigger(self) -> None:
         """Free up buffer space by removing the issued Instructions."""
         self.current_buffer = self.future_buffer
         self.future_buffer = copy(self.current_buffer)
 
-    def register(self, execution_unit):
+    def register(self, execution_unit: Any) -> None:
         """Enable the ReservationStation to issue Instructions to the unit.
 
         Args:
             execution_unit: ExecutionUnit to register with the
                 ReservationStation.
         """
-        self.execution_units[execution_unit.capability()].add(execution_unit)
+        self.execution_units.setdefault(execution_unit.capability(),
+                                        set()).add(execution_unit)
+        self._caps_cache.clear()
 
-    def receive(self, result):
+    def receive(self, result: Result) -> None:
         log.debug('reservation_station.receive',
                   tag=result.tag,
                   value=result.value,
@@ -105,7 +120,7 @@ class ReservationStation(PipelineStage, Subscriber):
         for instruction in self.future_buffer:
             instruction.receive(result)
 
-    def flush(self, tags=None):
+    def flush(self, tags: Any = None) -> None:  # type: ignore[override]
         """Flush all entries, or only instructions selected for replay."""
         log.debug('reservation_station.flush',
                   buffered=len(self.future_buffer),
