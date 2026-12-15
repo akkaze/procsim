@@ -1,0 +1,152 @@
+---
+name: mypyc-performance
+description: procsim 项目自带的 mypyc 编译加速规范，覆盖构建流程、原生类注解要求、编译期陷阱、诊断技法与性能测量纪律。当在本项目中遇到 mypyc 构建失败、编译后段错误、性能对比、类型化改造、native 类化或加速优化时使用。不用于纯 Python 功能开发。
+---
+
+# mypyc 性能优化规范（procsim）
+
+本文件是 procsim 项目自身的 mypyc 加速工程规范，随仓库提交（`.trae/skills/mypyc-performance/`），不是个人笔记。在项目中做任何 mypyc 相关改动都必须遵守；**每次新发现必须回写本文件**（见最后一节"维护"）。
+
+## 一、构建与运行
+
+| 操作 | 命令 |
+|------|------|
+| 编译安装 | `.venv/bin/python setup.py build_ext --inplace` 或 `make mypyc` |
+| 回到纯 Python | `make clean-mypyc`（删除全部 `.so`） |
+| 从零构建 | `rm -rf build && make clean-mypyc && .venv/bin/python setup.py build_ext --inplace` |
+| 跑测试 | `/tmp/procsim_py -m pytest`，`PYTHONPATH=/tmp/pytest_pkgs` |
+
+- `/tmp/procsim_py` 是 CPython 3.12.13；`.venv/bin/python` 用于构建（mypy 2.4.1）。
+- `.so` 与 `.py` 同名同目录，导入时 `.so` 优先，所以源码改动在编译模式下不生效。
+- **改了被编译类的字段注解/类级注解后必须 `rm -rf build` 从零构建**，增量构建的 ABI 不一致会在 import 时段错误。
+- 构建耗时约 5 分钟，属正常。
+
+## 二、加速原理（决定优先级）
+
+- 只有**原生类（native class）+ 完整字段/局部变量注解**才有数量级收益。微基准（流水线式对象操作）：原生类+注解 0.0070s → 0.0006s（**11.7×**）；无注解类 0.0071s → 0.0117s（**0.61×，反而更慢**）。
+- 收益来源：属性走固定内存偏移、局部变量用 C 类型、叶子函数被特化。
+- 因此优先做：热点路径上的**数据结构原生类化 + 注解**，而不是给所有模块加编译。
+- 改造顺序（已验证）：解码器/Cache 组织层 → Fetch → ROB/QueueEntry → LSQ/RS。
+
+## 三、让类成为原生类的条件
+
+1. 单一继承链，基类本身也是编译类。
+2. 基类**不能是 `@trait`**：trait 无法被解释型类继承，`allow_interpreted_subclasses` 对 trait 无效，会连累整条链退化为非原生。
+3. 需要被测试桩继承的基类：用普通类 + `@mypyc_attr(allow_interpreted_subclasses=True)`（本项目的 `Clocked` 即如此）。
+4. 构造函数必须写成 `def __init__(self, ...) -> None`，**返回注解不能省**（见陷阱 1）。
+5. 字段用类级注解声明（`width: int`），否则不走偏移访问。
+
+## 四、陷阱清单
+
+### 1. `selfleaks.py` 断言 `AssertionError: object`
+- 现象：从零构建失败在 `mypyc/analysis/selfleaks.py:111 visit_call`，异常值 `object`。
+- 原因：某个 `X.__init__` 的 `self` 参数被推导成 `builtins.object`，通常是因为该 `__init__` 没写 `-> None`（或 super 链上某基类根本没有 `__init__` 而落到 `object.__init__`）。
+- 定位：用源码版 mypy 跑构建，并把断言改成 `assert isinstance(self_type, RInstance), (fn.class_name, self_type)`，即可打印触发的类名。
+- 处置：给 `super().__init__()` 链上**每个**基类的 `__init__` 补 `-> None`；必要时给缺构造函数的基类补 `def __init__(self) -> None: pass`。
+
+### 2. 编译后段错误（SIGSEGV）
+- 原因：基类里"只有类级注解、没有赋值"的字段（如 `is_write: bool`）被当作**实例字段**；子类若用类属性覆盖（`Load.is_write = False`），该实例字段永不初始化，编译代码按偏移读未初始化内存。
+- 处置：这类"用子类类属性表达"的概念不要声明成基类实例字段；容器元素类型标 `Any`。
+
+### 3. `reversed(list[Any][:i])` 内部错误
+- 现象：mypyc 内部 `AssertionError: Any`。
+- 处置：改写为索引倒序 `for j in range(i - 1, -1, -1)`。
+
+### 4. isinstance / issubclass 对编译类不可靠
+- 现象：SoC 仿真后 `ABCMeta` 的 C 层子类缓存损坏，MRO 中确实存在的基类也返回 `False`（`__mro__`/`__bases__`/`__subclasses__` 正常）。
+- 处置：热点路径用 `type(obj).__mro__` + dict 查找，或预计算类型标识；不要依赖 isinstance。
+
+### 5. 模块级符号无法 patch
+- 原因：编译模块的模块级符号是 C 静态全局，`patch.object(module, 'X', fake)` 无效。
+- 处置：改成显式工厂/依赖注入，或把该模块排除编译。
+
+### 6. 原生类没有 `__dict__`
+- `self.__dict__ == other.__dict__` 之类比较会失败，改为显式逐字段比较。
+- 类级常量从类上访问是 `getset_descriptor`，只能通过实例访问。
+
+### 7. 注解参数改变异常语义
+- mypyc 在原生函数入口对已注解参数做运行时类型检查，对外 API 写死 `word: int` 后，非法输入抛 `TypeError: int object expected` 而不是函数内部的 `ValueError`。
+- 处置：需要自定义校验的入口参数保持 `Any`，进函数后 isinstance 收窄。
+
+### 8. 解释型类继承编译类
+- 被排除编译的模块若继承编译基类，会抛 "interpreted classes cannot inherit from compiled classes/traits"。
+- 处置：整体编译，或把该依赖改为工厂注入后不继承。
+
+### 9. 局部变量类型推断把 `Any` 值 unbox 成 `int`
+- 现象：编译版运行时报 `TypeError: int object expected; got procsim.isa.vector.VectorValue`（或其它非 int 对象），纯 Python 全绿；Traceback 停在某个把 `Any` 结果赋给变量的源码行。
+- 原因：**同一函数内同名局部变量的类型由第一次赋值决定**。若首次赋值来自刚加注解的属性（如 `RiscvInstruction.imm: int`），mypyc 把该变量推断为 C int，于是其它分支给同一变量赋 `Any`（寄存器值、ROB tag 字符串、VectorValue）时会插入 unbox 检查并抛错。
+- 定位：README 式对齐源码行——生成的 C 在 `build/__native_*.c`，搜索 `CPy_AddTraceback("<file>.py", "<func>", <行号>, ...)`，紧邻的 `CPy_TypeError("int", ...)` 就是 unbox 点；函数符号形如 `CPyDef_<module>___<Class>___<method>`。
+- 处置：在该变量**第一次赋值处**显式声明 `operand: Any = None`（只在后续分支声明会触发 mypy `no-redef`），使整个函数作用域保持 Any。
+- 推论：给"可能承载立即数也可能承载 ROB tag/对象"的字段（imm、operand、value）加 `int` 注解前，先确认所有赋值点的类型。
+
+## 五、诊断技法
+
+> **硬规则：不要修改 `.venv` 里的 mypyc 源码。** 需要插桩时只在 `/tmp` 的纯源码副本上改；万不得已临时改动了 `.venv`，调试完必须立刻还原：改回原语句、把移走的 `.so` 移回原位、删掉 `__pycache__` 里对应的 `.pyc`，然后确认 `import` 又回到 `.so`。
+
+**编译版 mypy 会掩盖你对 mypyc 源码的改动**：`.venv` 里 mypy/mypyc 自身是 mypyc 编译的，改 `site-packages/mypyc/*.py` 不生效（同名 `.so` 优先，且还有 `__pycache__`），除非先移走 `.so`——这一步就是污染环境的开始，所以直接在副本上做。
+
+可靠做法是复制一份纯源码 mypy 用于插桩诊断：
+
+```bash
+mkdir -p /tmp/procsim_mypy_pure_v2
+tar -C .venv/lib/python3.12/site-packages --exclude='*.so' --exclude='__pycache__' \
+    -cf - mypy mypyc | tar -C /tmp/procsim_mypy_pure_v2 -xf -
+PYTHONPATH=/tmp/procsim_mypy_pure_v2 .venv/bin/python setup.py build_ext --inplace
+```
+
+在 `mypyc/analysis/attrdefined.py` 里打印 `cl.is_ext_class`、`inherits_python`、`allow_interpreted_subclasses`、`[(b.name, b.is_ext_class) for b in cl.mro]`，以及 `cl.get_method('__init__').sig`，就能直接看出某类为什么没成为原生类、`self` 为什么退化成 `object`。
+
+注意：全包是一个约 96 模块的单一 SCC，无法通过缩小编译单元来二分定位，只能靠上述插桩。
+
+### 编译版热点归因（py-spy 不适用时）
+- py-spy 对 mypyc 出的 `.so` 无法展开原生帧：整段仿真会被归到调用它的 Python 模块（如 `<module> (procsim/__main__.py:3)` 占 80%+），只能看到少数解释型函数（`@dataclass` 生成代码、structlog 等）。
+- 可用做法：在 Python 侧用**计时代理**替换 `clock._schedule[i].component` 之外的可替换协作者（`fetch.instruction_cache`、`lsq.memory`、`rob.register_file` 等字段是 `Any`，可直接换成代理对象），逐个方法累计 `perf_counter` 差值，得到"谁把时间花在谁身上"。注意 `ClockEntry.component` 有 `Clocked` 类型检查，不能替换组件本身，只能替换组件内部的协作者。
+- 定位具体行：生成 C 中 `CPy_AddTraceback("<file>.py", "<func>", <行号>, ...)` 带源码行号，配合同位置的 `CPy_TypeError`/`CPy_TypeErrorTraceback` 可精确指出 unbox 失败点。
+
+`/tmp/procsim_mypy_pure_v2` 是一次性副本，定位完即可删除；下次需要时用上面的 tar 命令几秒重建。**任何情况下不要把插桩过的 mypyc 副本留在 `.venv` 里。**
+
+## 六、性能测量纪律
+
+- 必须在**空闲机器**上交替跑（编译/纯 Python 交替），多轮取中位数；重负载下的结论不可信。
+- 用 `ipc_peak` 等固定基准的中位数耗时做对比，不用单次结果。
+- 改动一次只动一个维度（注解 / 原生类 / 数据结构），否则无法归因。
+
+## 七、已知性能记录
+
+| 阶段 | ipc_peak 中位数 |
+|------|----------------|
+| 未优化纯 Python | 1.64s |
+| 热点改造后纯 Python | 1.30s |
+| mypyc 默认 | 1.22s |
+| + decoder/cache 注解 | 1.19s |
+| + fetch | 1.15s |
+| + ROB/QueueEntry | 1.08s |
+| + LSQ/RS（MRO 缓存替代 isinstance） | 1.03s |
+| 移除 trait + 核心类全原生（编译） | 1.01s |
+| 同版本纯 Python | 1.25s |
+| + 解码/缓存/前端注解 + 去 dataclass 化（编译） | 0.83s |
+| + 每拍开销削减（Clock 快路径 / RS 轮询 / tracer） | 0.78s |
+| 同版本纯 Python（解码优化同时受益） | 1.18s |
+
+注 1：早期"全 native 化收益为 0"的结论是"只 native 化、没配完整注解"的错误组合测得，已被微基准推翻，不要再引用。
+
+注 2：真正移除 trait、让核心流水线类全部成为原生类后，编译版仅从 1.03s 降到 1.01s（约 2%），同版本纯 Python 仍是 1.25s，加速比约 1.24 倍。**结论：类是否原生不是当前瓶颈**，瓶颈在热点方法里大量 `Any` 字段导致的动态属性访问、每拍数百次小方法调用与 Enum/字符串哈希，继续提升要在热点字段精确注解与减少每拍调用次数上做。
+
+注 3：第三轮的 1.01s → 0.83s（-18%）来自三件事，优先级从高到低：
+1. **解码器每次调用新建 dict**：`_decode_word` 原来在函数体内为分支/访存/ALU/向量/FP 各建一次映射表，单条 0.92 µs；提到模块级常量后 0.27 µs（3.4×）。这类"每次调用重建常量表"在纯 Python 里常被忽略，但在热点里是最大单项。
+2. **每次构造寄存器名**：`rd_prefix + str(rd)` 每条指令 2–4 次 `str()`+拼接，改为 32 项预生成名表 `_REGISTER_NAMES` + `_register_name()`。
+3. **热数据结构去 `@dataclass` / 加类级注解**：`CacheLookup`/`CacheVictim`/`FetchedInstruction`/`PendingInstruction` 的 `@dataclass` 生成代码永远是解释型（py-spy 里显示为 `<string>:3 __create_fn__.__init__`），换成本地类 + `-> None` + 字段注解后，`L1Cache.operate` 从 1.19 µs 降到 0.52 µs。
+另：`op in CONDITIONAL_BRANCHES`（Enum 集合）改为 `op.value in CONDITIONAL_BRANCH_VALUES`（int frozenset），全项目已有 `*_VALUES` 常量可复用。
+
+注 4：0.83s → 0.78s 是"每拍固定开销"，编译版每拍只有 ~10 µs 余量，这类分配很显眼：
+1. `Clock.tick` 原实现每拍建两个列表推导（`pending`/`due`）再求 `min`；组件全部与 CPU 同频时走 `_uniform` 快路径：不做边沿调度，直接按注册顺序 operate→trigger→累加 `next_fs`。注意 debug 绑定要用**推进前**的 `self.time_fs`，否则 `test_logging` 的 `time_fs` 断言会挂。
+2. `ReservationStation.operate` 原来为每个候选能力建 `{u for u in units if not u.full()}` 集合；改成顺序找第一个非满单元，语义一致（同能力单元等价）。
+3. `PerformanceTracer.operate` 每拍建 8 键 dict；改成局部变量 + 元组 `_last`。`BottleneckProfiler` 把 `processor.reorder_buffer/fetch` 等改成构造时缓存。
+4. 组件内多次访问的 `Any` 协作者（如 `self.memory`）在热函数开头缓存成局部变量。
+
+## 八、维护（时刻补充）
+
+- 本文件是项目规范的一部分，修改应随代码一起提交，不要只留在本地。
+- 每遇到新的 mypyc 行为、构建失败、段错误或收益数据，**先写进本文件对应小节**（陷阱 → 第四节，数据 → 第七节），再继续手头任务。
+- 每个新结论同时往项目记忆 `Lessons Learned` 追加一条简短结论，并在条目末尾注明"详见 skill mypyc-performance"，不要把全文抄进记忆。
+- 已知失效的经验要就地标注"已推翻"并写清推翻依据，不要直接删除，避免重复踩坑。

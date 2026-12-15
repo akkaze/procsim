@@ -18,6 +18,16 @@ class PerformanceTracer(Clocked):
               'l1i_accesses', 'l1i_hits', 'l1d_accesses', 'l1d_hits',
               'bottleneck')
 
+    soc: object
+    rob: object
+    fetch: object
+    l1i: object
+    l1d: object
+    clock: object
+    bottleneck: object
+    rows: list
+    _last: tuple
+
     def __init__(self, soc):
         super().__init__()
         self.soc = soc
@@ -26,36 +36,40 @@ class PerformanceTracer(Clocked):
         self.fetch = processor.fetch
         self.l1i = processor.l1i
         self.l1d = processor.l1d
+        self.clock = soc.clock
+        self.bottleneck = soc.bottleneck
         self.rows = []
-        self._last = dict(committed=0, fetched=0, correct=0, incorrect=0,
-                          l1i_acc=0, l1i_hit=0, l1d_acc=0, l1d_hit=0)
+        # Deltas are kept in a tuple rather than a dict: this runs every cycle.
+        self._last = (0, 0, 0, 0, 0, 0, 0, 0)
 
     def operate(self):
         """Append one row of per-cycle deltas for the current cycle."""
         rob = self.rob
-        now = dict(committed=rob.n_committed,
-                   fetched=self.fetch.n_instructions_fetched,
-                   correct=rob.n_branch_correct,
-                   incorrect=rob.n_branch_incorrect,
-                   l1i_acc=self.l1i.n_accesses,
-                   l1i_hit=self.l1i.n_hits,
-                   l1d_acc=self.l1d.n_accesses,
-                   l1d_hit=self.l1d.n_hits)
+        clock_ticks = self.clock.n_ticks
+        committed = rob.n_committed
+        fetched = self.fetch.n_instructions_fetched
+        correct = rob.n_branch_correct
+        incorrect = rob.n_branch_incorrect
+        l1i_acc = self.l1i.n_accesses
+        l1i_hit = self.l1i.n_hits
+        l1d_acc = self.l1d.n_accesses
+        l1d_hit = self.l1d.n_hits
         last = self._last
         self.rows.append((
-            self.soc.clock.n_ticks,
-            now['committed'] - last['committed'],
-            now['fetched'] - last['fetched'],
+            clock_ticks,
+            committed - last[0],
+            fetched - last[1],
             len(rob.current_queue),
-            now['correct'] - last['correct'],
-            now['incorrect'] - last['incorrect'],
-            now['l1i_acc'] - last['l1i_acc'],
-            now['l1i_hit'] - last['l1i_hit'],
-            now['l1d_acc'] - last['l1d_acc'],
-            now['l1d_hit'] - last['l1d_hit'],
-            self.soc.bottleneck.current_reason or '',
+            correct - last[2],
+            incorrect - last[3],
+            l1i_acc - last[4],
+            l1i_hit - last[5],
+            l1d_acc - last[6],
+            l1d_hit - last[7],
+            self.bottleneck.current_reason or '',
         ))
-        self._last = now
+        self._last = (committed, fetched, correct, incorrect,
+                      l1i_acc, l1i_hit, l1d_acc, l1d_hit)
 
     def trigger(self):
         pass

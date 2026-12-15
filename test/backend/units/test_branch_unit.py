@@ -1,6 +1,6 @@
 import unittest
 
-from procsim.backend.branch_unit import BranchUnit
+from procsim.backend.units.branch_unit import BranchUnit
 from procsim.backend.instructions.scalar.branch import Branch
 from procsim.backend.instructions.scalar.conditional import Conditional
 from procsim.backend.instructions.scalar.jump_register import JumpRegister

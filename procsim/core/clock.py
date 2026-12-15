@@ -28,6 +28,7 @@ class Clock:
     cpu_period_fs: int
     time_fs: int
     _schedule: list[ClockEntry]
+    _uniform: bool
 
     def __init__(self, frequency_mhz: float = 1000.0) -> None:
         if frequency_mhz <= 0:
@@ -38,6 +39,7 @@ class Clock:
         self.cpu_period_fs = round(1_000_000_000 / frequency_mhz)
         self.time_fs = 0
         self._schedule = []
+        self._uniform = True
 
     def register(self, component: Clocked,
                  frequency_mhz: float | None = None) -> None:
@@ -49,6 +51,8 @@ class Clock:
         self.components.append(component)
         self._schedule.append(
             ClockEntry(component, round(1_000_000_000 / frequency_mhz), 0))
+        self._uniform = all(entry.period_fs == self.cpu_period_fs
+                            for entry in self._schedule)
 
     def operate(self) -> None:
         """Call operate on every registered component."""
@@ -63,6 +67,23 @@ class Clock:
     def tick(self) -> None:
         """Advance one CPU cycle and run every component edge before its end."""
         target_fs = self.time_fs + self.cpu_period_fs
+        if self._uniform:
+            # Fast path: every component runs at the CPU frequency, so every
+            # edge fires on this cycle. The observable order matches the
+            # general path below: all operate, then all trigger. The edge time
+            # is the start of the cycle, like ``event_fs`` there.
+            if debug_enabled():
+                structlog.contextvars.bind_contextvars(cpu_cycle=self.n_ticks,
+                                                       time_fs=self.time_fs)
+            self.time_fs = target_fs
+            for entry in self._schedule:
+                entry.component.operate()
+            for entry in self._schedule:
+                entry.component.trigger()
+            for entry in self._schedule:
+                entry.next_fs += entry.period_fs
+            self.n_ticks += 1
+            return
         while True:
             pending = [entry for entry in self._schedule
                        if entry.next_fs < target_fs]

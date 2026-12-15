@@ -182,7 +182,7 @@ python -m procsim programs/bubble_sort.S --plot-gif perf.gif --no-console-output
 `<program>.trace.csv`（与 `.disasm` 同目录，已被 `.gitignore` 忽略）。报告
 末尾打印 `Performance Trace: <path>`。
 
-采样器是 `core/trace.py` 的 `PerformanceTracer`，注册在时钟上、瓶颈分析器
+采样器是 `core/tracing/trace.py` 的 `PerformanceTracer`，注册在时钟上、瓶颈分析器
 之后，因此每行精确对应当拍状态；`--plot` 的仪表盘只是读取同一份数据做
 可视化。列含义：
 
@@ -202,7 +202,7 @@ ROB 占用随时间的曲线，或统计各瓶颈原因的占比。
 ## 瓶颈报告解读
 
 每次仿真结束打印 `Bottleneck Analysis`，把每个 CPU 周期归因到主导限制
-因素（采样器 `core/bottleneck.py` 注册在时钟最后，观察各组件当拍状态）：
+因素（采样器 `core/tracing/bottleneck.py` 注册在时钟最后，观察各组件当拍状态）：
 
 | 字段 | 含义 |
 |---|---|

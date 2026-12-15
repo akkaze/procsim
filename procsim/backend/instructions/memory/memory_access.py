@@ -15,7 +15,7 @@ class MemoryAccess(Instruction):
         imm: Byte offset added to the base address.
     """
 
-    def __init__(self, tag, base, uid=None, spec_exec=None, imm=0):
+    def __init__(self, tag, base, uid=None, spec_exec=None, imm=0) -> None:
         super().__init__()
         # Fallback; overridden by PipelineTiming.load_store_latency from pipeline.yaml.
         self.DELAY = 4

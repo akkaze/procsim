@@ -1,4 +1,4 @@
-from procsim.backend.integer_unit import IntegerUnit
+from procsim.backend.units.integer_unit import IntegerUnit
 from procsim.backend.instructions.scalar.floating import Floating
 
 

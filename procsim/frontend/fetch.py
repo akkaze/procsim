@@ -5,7 +5,7 @@ from procsim.cpu.cache import CacheRequest, RequestId
 from procsim.core.clocked import Clocked
 from procsim.frontend.decode import decode_instruction
 from procsim.frontend.instruction import FetchedInstruction
-from procsim.isa.opcode import CONDITIONAL_BRANCHES, HALTS, Opcode
+from procsim.isa.opcode import CONDITIONAL_BRANCH_VALUES, HALT_VALUES, Opcode
 from procsim.isa.scalar import UINT32_MASK
 from procsim.core.logging import debug_enabled, get_logger
 
@@ -193,7 +193,7 @@ class Fetch(Clocked):
                       instruction=fetched.instruction_str)
 
         next_pc = (address + INSTRUCTION_BYTES) & UINT32_MASK
-        if instruction.op in CONDITIONAL_BRANCHES:
+        if instruction.op.value in CONDITIONAL_BRANCH_VALUES:
             branch_info = self.branch_predictor.predict(instruction)
             instruction.branch_info = branch_info
             fetched.branch_info = branch_info
@@ -218,7 +218,7 @@ class Fetch(Clocked):
             self.stalled = True
             self._discard_pending(address)
             log.debug('fetch.jalr_stall', pc=address)
-        elif instruction.op in HALTS:
+        elif instruction.op.value in HALT_VALUES:
             # Stop fetching past the terminating instruction.
             self.stalled = True
             self._discard_pending(address)

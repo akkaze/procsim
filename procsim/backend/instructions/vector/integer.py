@@ -1,12 +1,11 @@
 from procsim.backend.instructions.instruction import Instruction
-from procsim.backend.instructions.vector.vector import Vector
 from procsim.backend.result import Result
 from procsim.isa.opcode import VECTOR_MOVES
 from procsim.isa.scalar import UINT32_MASK
 from procsim.isa.vector import VLMAX, VECTOR_ALU_OPERATIONS, VectorValue
 
 
-class VectorInteger(Instruction, Vector):
+class VectorInteger(Instruction):
     """RV32V integer operation on e32 elements with LMUL=1."""
 
     def __init__(self, tag, operation, vector, operand, vl, vlmax=VLMAX):

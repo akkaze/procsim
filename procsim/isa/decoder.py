@@ -3,6 +3,57 @@ from typing import Any, Optional
 from procsim.isa.instruction import RiscvInstruction
 from procsim.isa.opcode import Opcode, VECTOR_VI_ALU
 
+# Decode tables are built once at import time: building them per instruction
+# dominated decode cost (about 0.9 us per word).
+_BRANCH_OPS = {
+    0: Opcode.BEQ, 1: Opcode.BNE, 4: Opcode.BLT,
+    5: Opcode.BGE, 6: Opcode.BLTU, 7: Opcode.BGEU,
+}
+_LOAD_OPS = {
+    0: Opcode.LB, 1: Opcode.LH, 2: Opcode.LW,
+    4: Opcode.LBU, 5: Opcode.LHU,
+}
+_STORE_OPS = {0: Opcode.SB, 1: Opcode.SH, 2: Opcode.SW}
+_IMMEDIATE_ALU_OPS = {
+    0: Opcode.ADDI, 2: Opcode.SLTI, 3: Opcode.SLTIU,
+    4: Opcode.XORI, 6: Opcode.ORI, 7: Opcode.ANDI,
+}
+# Keyed by funct3 * 256 + funct7 so the lookup hashes an int, not a tuple.
+_REGISTER_ALU_OPS = {
+    0 * 256 + 0: Opcode.ADD, 0 * 256 + 0x20: Opcode.SUB,
+    1 * 256 + 0: Opcode.SLL, 2 * 256 + 0: Opcode.SLT,
+    3 * 256 + 0: Opcode.SLTU, 4 * 256 + 0: Opcode.XOR,
+    5 * 256 + 0: Opcode.SRL, 5 * 256 + 0x20: Opcode.SRA,
+    6 * 256 + 0: Opcode.OR, 7 * 256 + 0: Opcode.AND,
+}
+_VECTOR_ALU_OPS = {
+    0 * 256 + 0x00: Opcode.VADD_VV,
+    0 * 256 + 0x02: Opcode.VSUB_VV,
+    2 * 256 + 0x25: Opcode.VMUL_VV,
+    3 * 256 + 0x00: Opcode.VADD_VI,
+    3 * 256 + 0x02: Opcode.VSUB_VI,
+    4 * 256 + 0x00: Opcode.VADD_VX,
+    4 * 256 + 0x02: Opcode.VSUB_VX,
+    6 * 256 + 0x25: Opcode.VMUL_VX,
+}
+_FP_FUSED_OPS = {
+    0x43: Opcode.FMADD_S, 0x47: Opcode.FMSUB_S,
+    0x4b: Opcode.FNMSUB_S, 0x4f: Opcode.FNMADD_S,
+}
+_FP_ARITHMETIC_OPS = {
+    0x00: Opcode.FADD_S, 0x04: Opcode.FSUB_S,
+    0x08: Opcode.FMUL_S, 0x0c: Opcode.FDIV_S,
+}
+_FP_CVT_OPS = {
+    (0x60, 0): Opcode.FCVT_W_S, (0x60, 1): Opcode.FCVT_WU_S,
+    (0x68, 0): Opcode.FCVT_S_W, (0x68, 1): Opcode.FCVT_S_WU,
+}
+_FP_CSR_READS = {0x001: Opcode.FRFLAGS, 0x002: Opcode.FRRM,
+                 0x003: Opcode.FRCSR}
+_FP_CSR_WRITES = {0x001: Opcode.FSFLAGS, 0x002: Opcode.FSRM,
+                  0x003: Opcode.FSCSR}
+_FP_CSR_IMMEDIATES = {0x001: Opcode.FSFLAGSI, 0x002: Opcode.FSRMI}
+
 
 def decode_instruction(word: Any, pc: int = 0,
                        isa: Any = None) -> RiscvInstruction:
@@ -49,10 +100,7 @@ def _decode_word(word: int, pc: int = 0) -> RiscvInstruction:
         return RiscvInstruction(Opcode.JALR, pc, rd=rd, rs1=rs1,
                                 imm=_sign_extend(word >> 20, 12), raw=word)
     if opcode == 0x63 and funct3 in (0, 1, 4, 5, 6, 7):
-        op = {
-            0: Opcode.BEQ, 1: Opcode.BNE, 4: Opcode.BLT,
-            5: Opcode.BGE, 6: Opcode.BLTU, 7: Opcode.BGEU,
-        }[funct3]
+        op = _BRANCH_OPS[funct3]
         immediate = (((word >> 31) & 1) << 12
                      | ((word >> 7) & 1) << 11
                      | ((word >> 25) & 0x3f) << 5
@@ -60,22 +108,16 @@ def _decode_word(word: int, pc: int = 0) -> RiscvInstruction:
         return RiscvInstruction(op, pc, rs1=rs1, rs2=rs2,
                                 imm=_sign_extend(immediate, 13), raw=word)
     if opcode == 0x03 and funct3 in (0, 1, 2, 4, 5):
-        op = {
-            0: Opcode.LB, 1: Opcode.LH, 2: Opcode.LW,
-            4: Opcode.LBU, 5: Opcode.LHU,
-        }[funct3]
+        op = _LOAD_OPS[funct3]
         return RiscvInstruction(op, pc, rd=rd, rs1=rs1,
                                 imm=_sign_extend(word >> 20, 12), raw=word)
     if opcode == 0x23 and funct3 in (0, 1, 2):
-        op = {0: Opcode.SB, 1: Opcode.SH, 2: Opcode.SW}[funct3]
+        op = _STORE_OPS[funct3]
         immediate = ((word >> 25) << 5) | rd
         return RiscvInstruction(op, pc, rs1=rs1, rs2=rs2,
                                 imm=_sign_extend(immediate, 12), raw=word)
     if opcode == 0x13:
-        op = {
-            0: Opcode.ADDI, 2: Opcode.SLTI, 3: Opcode.SLTIU,
-            4: Opcode.XORI, 6: Opcode.ORI, 7: Opcode.ANDI,
-        }.get(funct3)
+        op = _IMMEDIATE_ALU_OPS.get(funct3)
         immediate = _sign_extend(word >> 20, 12)
         if funct3 == 1 and funct7 == 0:
             op = Opcode.SLLI
@@ -93,14 +135,7 @@ def _decode_word(word: int, pc: int = 0) -> RiscvInstruction:
                 Opcode.DIV, Opcode.DIVU, Opcode.REM, Opcode.REMU,
             )[funct3]
         else:
-            operations = {
-                (0, 0): Opcode.ADD, (0, 0x20): Opcode.SUB,
-                (1, 0): Opcode.SLL, (2, 0): Opcode.SLT,
-                (3, 0): Opcode.SLTU, (4, 0): Opcode.XOR,
-                (5, 0): Opcode.SRL, (5, 0x20): Opcode.SRA,
-                (6, 0): Opcode.OR, (7, 0): Opcode.AND,
-            }
-            op = operations.get((funct3, funct7))
+            op = _REGISTER_ALU_OPS.get(funct3 * 256 + funct7)
         if op is not None:
             return RiscvInstruction(op, pc, rd=rd, rs1=rs1, rs2=rs2,
                                     raw=word)
@@ -162,17 +197,8 @@ def _decode_vector_alu(word: int, pc: int, funct3: int, rd: int, rs1: int,
     if not (word >> 25) & 1:
         raise ValueError('masked vector operations are not supported: 0x%08x'
                          % word)
-    operations = {
-        (0, 0x00): Opcode.VADD_VV,
-        (0, 0x02): Opcode.VSUB_VV,
-        (2, 0x25): Opcode.VMUL_VV,
-        (3, 0x00): Opcode.VADD_VI,
-        (3, 0x02): Opcode.VSUB_VI,
-        (4, 0x00): Opcode.VADD_VX,
-        (4, 0x02): Opcode.VSUB_VX,
-        (6, 0x25): Opcode.VMUL_VX,
-    }
-    operation = operations.get((funct3, funct6))
+    operations = _VECTOR_ALU_OPS
+    operation = operations.get(funct3 * 256 + funct6)
     if funct6 == 0x17 and funct3 == 3:
         operation = Opcode.VMV_V_I
     elif funct6 == 0x17 and funct3 == 4:
@@ -206,20 +232,14 @@ def _decode_fp_fused(word: int, pc: int, opcode: int, rd: int, rs1: int,
     if (word >> 25) & 0x3:
         raise ValueError('unsupported floating-point encoding 0x%08x' % word)
     _check_rounding_mode(funct3, word)
-    operation = {
-        0x43: Opcode.FMADD_S, 0x47: Opcode.FMSUB_S,
-        0x4b: Opcode.FNMSUB_S, 0x4f: Opcode.FNMADD_S,
-    }[opcode]
+    operation = _FP_FUSED_OPS[opcode]
     return RiscvInstruction(operation, pc, rd=rd, rs1=rs1, rs2=rs2,
                             rs3=(word >> 27) & 0x1f, raw=word)
 
 
 def _decode_fp_alu(word: int, pc: int, rd: int, rs1: int, rs2: int,
                    funct3: int, funct7: int) -> RiscvInstruction:
-    arithmetic = {
-        0x00: Opcode.FADD_S, 0x04: Opcode.FSUB_S,
-        0x08: Opcode.FMUL_S, 0x0c: Opcode.FDIV_S,
-    }
+    arithmetic = _FP_ARITHMETIC_OPS
     if funct7 in arithmetic:
         _check_rounding_mode(funct3, word)
         return RiscvInstruction(arithmetic[funct7], pc, rd=rd, rs1=rs1,
@@ -242,10 +262,7 @@ def _decode_fp_alu(word: int, pc: int, rd: int, rs1: int, rs2: int,
                                 raw=word)
     if funct7 in (0x60, 0x68) and rs2 in (0, 1):
         _check_rounding_mode(funct3, word)
-        operations = {
-            (0x60, 0): Opcode.FCVT_W_S, (0x60, 1): Opcode.FCVT_WU_S,
-            (0x68, 0): Opcode.FCVT_S_W, (0x68, 1): Opcode.FCVT_S_WU,
-        }
+        operations = _FP_CVT_OPS
         return RiscvInstruction(operations[(funct7, rs2)], pc, rd=rd,
                                 rs1=rs1, raw=word)
     if funct7 == 0x70 and rs2 == 0:
@@ -265,9 +282,9 @@ def _decode_fp_csr(word: int, pc: int, rd: int, rs1: int,
     csr = word >> 20
     if csr not in (0x001, 0x002, 0x003) or funct3 == 0:
         return None
-    reads = {0x001: Opcode.FRFLAGS, 0x002: Opcode.FRRM, 0x003: Opcode.FRCSR}
-    writes = {0x001: Opcode.FSFLAGS, 0x002: Opcode.FSRM, 0x003: Opcode.FSCSR}
-    immediates = {0x001: Opcode.FSFLAGSI, 0x002: Opcode.FSRMI}
+    reads = _FP_CSR_READS
+    writes = _FP_CSR_WRITES
+    immediates = _FP_CSR_IMMEDIATES
     if funct3 == 2 and rs1 == 0:
         return RiscvInstruction(reads[csr], pc, rd=rd, raw=word)
     if funct3 == 1:

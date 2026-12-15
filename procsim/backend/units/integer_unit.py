@@ -1,4 +1,4 @@
-from procsim.backend.execution_unit import ExecutionUnit
+from procsim.backend.units.execution_unit import ExecutionUnit
 from procsim.backend.instructions.scalar.integer_logical import IntegerLogical
 from procsim.core.logging import get_logger
 

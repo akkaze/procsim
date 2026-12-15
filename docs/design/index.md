@@ -51,10 +51,11 @@ L1I/L1D 位于 `cpu/cache/`，处于 CPU 内部、AXI 之前；`memory/` 只包�
 
 ## 流水线阶段与深度
 
-`core/pipeline_stage.py` 中的 `PipelineStage` 是 `Clocked`、`Feedable` 和
-`Flushable` 的组合基类，不实现具体时序。Decode、ROB、保留站、LSQ 和执行
-单元均继承它；Fetch 是只产生指令、不接收上游 `feed()` 的生产者，因此只继承
-`Clocked`。具体延迟由各阶段的队列和 `DELAY` 决定：
+`core/pipeline_stage.py` 中的 `PipelineStage` 只是 `Clocked` 的薄子类，
+`feed()`/`full()`/`flush()` 这类接口按结构化约定由各阶段直接实现，不再是独立的
+基类（保持单一继承链，便于 mypyc 生成原生类）。Decode、ROB、保留站、LSQ 和
+执行单元均继承它；Fetch 是只产生指令、不接收上游 `feed()` 的生产者，因此只
+继承 `Clocked`。具体延迟由各阶段的队列和 `DELAY` 决定：
 
 ```text
 IF: Fetch(+L1I) 1 个握手周期

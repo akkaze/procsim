@@ -76,7 +76,7 @@ def main():
 
 def _run(soc, args, trace_file):
     clock = soc.clock
-    from procsim.core.trace import PerformanceTracer
+    from procsim.core.tracing.trace import PerformanceTracer
     tracer = PerformanceTracer(soc)
     clock.register(tracer)
     plot = None

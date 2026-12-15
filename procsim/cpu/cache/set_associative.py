@@ -1,4 +1,3 @@
-from dataclasses import dataclass
 from typing import Container, Optional
 
 from procsim.cpu.cache.line import CacheLine
@@ -6,7 +5,6 @@ from procsim.cpu.cache.line import CacheLine
 WORD_BYTES = 4
 
 
-@dataclass(frozen=True)
 class CacheLookup:
     """Where an address maps; ``way`` and ``line`` are absent on a miss."""
 
@@ -14,13 +12,23 @@ class CacheLookup:
     line: Optional[CacheLine]
     offset: int
 
+    def __init__(self, way: Optional[int], line: Optional[CacheLine],
+                 offset: int) -> None:
+        self.way = way
+        self.line = line
+        self.offset = offset
 
-@dataclass(frozen=True)
+
 class CacheVictim:
     """The way chosen for replacement and the line it currently holds."""
 
     way: Optional[int]
     line: Optional[CacheLine]
+
+    def __init__(self, way: Optional[int],
+                 line: Optional[CacheLine]) -> None:
+        self.way = way
+        self.line = line
 
 
 class SetAssociativeCache:

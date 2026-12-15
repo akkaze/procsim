@@ -1,155 +1,30 @@
-"""RV32F single-precision floating-point semantics built on arpfloat.
-
-Values cross this boundary as 32-bit IEEE 754 bit patterns so that the
-register file, memory, and ROB only ever carry integers. Rounding is fixed to
-round-to-nearest, ties-to-even; ``frm`` is stored but only RNE is implemented.
-
-Every operation returns an :class:`FpResult` so a value and its exception
-flags always travel together as one named record.
-"""
+"""RV32F arithmetic, comparison, and conversion semantics."""
 
 import math
-import struct
-from dataclasses import dataclass
-from enum import IntFlag
 
 import arpfloat
 
+from procsim.isa.fp.bits import (
+    CANONICAL_NAN,
+    FP128,
+    FP32,
+    SIGN_MASK,
+    UINT32_MASK,
+    _finalize,
+    _float,
+    _exponent,
+    _is_inf,
+    _is_nan,
+    _is_negative,
+    _is_signaling_nan,
+    _is_zero,
+    _nan_flags,
+    _widen,
+    fp_from_bits,
+    fp_to_bits,
+)
+from procsim.isa.fp.state import Fflag, FpResult
 from procsim.isa.opcode import Opcode
-
-FP32 = arpfloat.FP32
-FP128 = arpfloat.FP128
-
-UINT32_MASK = 0xffffffff
-SIGN_MASK = 0x80000000
-CANONICAL_NAN = 0x7fc00000
-FP32_MAX = 3.4028234663852886e38
-MIN_NORMAL = 2.0 ** -126
-
-FFLAGS_MASK = 0x1f
-FRM_SHIFT = 5
-FRM_MASK = 0x7
-FCSR_MASK = 0xfff
-
-
-class Fflag(IntFlag):
-    """Accumulated IEEE 754 exception flags in RISC-V fflags bit order."""
-
-    NX = 0x01
-    UF = 0x02
-    OF = 0x04
-    DZ = 0x08
-    NV = 0x10
-
-
-@dataclass(frozen=True)
-class FpResult:
-    """A 32-bit result bit pattern plus the exception flags it raised.
-
-    ``value`` is either an IEEE 754 bit pattern or a small integer for the
-    compare/classify/conversion instructions.
-    """
-
-    value: int
-    flags: Fflag
-
-
-class FloatState:
-    """Architectural fcsr: exception flags plus the rounding-mode field."""
-
-    def __init__(self, fcsr=0):
-        self.fcsr = fcsr & FCSR_MASK
-
-    @property
-    def fflags(self) -> int:
-        return self.fcsr & FFLAGS_MASK
-
-    @fflags.setter
-    def fflags(self, flags: int) -> None:
-        self.fcsr = (self.fcsr & ~FFLAGS_MASK) | (flags & FFLAGS_MASK)
-
-    @property
-    def frm(self) -> int:
-        return (self.fcsr >> FRM_SHIFT) & FRM_MASK
-
-    @frm.setter
-    def frm(self, frm: int) -> None:
-        self.fcsr = ((self.fcsr & ~(FRM_MASK << FRM_SHIFT))
-                     | ((frm & FRM_MASK) << FRM_SHIFT))
-
-    def write_fcsr(self, fcsr):
-        self.fcsr = fcsr & FCSR_MASK
-
-    def reset(self):
-        self.fcsr = 0
-
-
-def _exponent(bits):
-    return (bits >> 23) & 0xff
-
-
-def _fraction(bits):
-    return bits & 0x7fffff
-
-
-def _is_nan(bits):
-    return _exponent(bits) == 0xff and _fraction(bits) != 0
-
-
-def _is_signaling_nan(bits):
-    return _is_nan(bits) and not _fraction(bits) & 0x400000
-
-
-def _is_inf(bits):
-    return _exponent(bits) == 0xff and _fraction(bits) == 0
-
-
-def _is_zero(bits):
-    return _exponent(bits) == 0 and _fraction(bits) == 0
-
-
-def _is_negative(bits):
-    return bool(bits & SIGN_MASK)
-
-
-def _float(bits):
-    return struct.unpack('<f', struct.pack('<I', bits & UINT32_MASK))[0]
-
-
-def fp_from_bits(bits):
-    return arpfloat.fp64(_float(bits)).cast(FP32)
-
-
-def fp_to_bits(value):
-    if value.is_nan():
-        return CANONICAL_NAN
-    return struct.unpack('<I', struct.pack('<f', value.to_float64()))[0]
-
-
-def _widen(bits):
-    return fp_from_bits(bits).cast(FP128)
-
-
-def _nan_flags(*bits):
-    flags = Fflag(0)
-    for value in bits:
-        if _is_signaling_nan(value):
-            flags |= Fflag.NV
-    return flags
-
-
-def _finalize(result, exact):
-    """Round flags for a finite exact result that arpfloat rounded to FP32."""
-    result_value = result.to_float64()
-    exact_value = exact.to_float64()
-    flags = Fflag(0)
-    if abs(exact_value) > FP32_MAX:
-        return FpResult(fp_to_bits(result), Fflag.OF | Fflag.NX)
-    if result_value != exact_value:
-        flags |= Fflag.NX
-        if abs(result_value) < MIN_NORMAL:
-            flags |= Fflag.UF
-    return FpResult(fp_to_bits(result), flags)
 
 
 def fp_add(a_bits, b_bits, subtract=False):
@@ -331,32 +206,3 @@ def fp_from_int(value, unsigned=False):
     result = arpfloat.fp64(integer).cast(FP32)
     exact = arpfloat.fp64(integer).cast(FP128)
     return _finalize(result, exact)
-
-
-FP_OPERATIONS = {
-    Opcode.FADD_S: lambda a, b, _: fp_add(a, b),
-    Opcode.FSUB_S: lambda a, b, _: fp_add(a, b, subtract=True),
-    Opcode.FMUL_S: lambda a, b, _: fp_mul(a, b),
-    Opcode.FDIV_S: lambda a, b, _: fp_div(a, b),
-    Opcode.FSQRT_S: lambda a, _, __: fp_sqrt(a),
-    Opcode.FSGNJ_S: lambda a, b, _: _sign_inject(a, b, 0),
-    Opcode.FSGNJN_S: lambda a, b, _: _sign_inject(a, b, 1),
-    Opcode.FSGNJX_S: lambda a, b, _: _sign_inject(a, b, 2),
-    Opcode.FMIN_S: lambda a, b, _: fp_min(a, b),
-    Opcode.FMAX_S: lambda a, b, _: fp_min(a, b, is_max=True),
-    Opcode.FEQ_S: lambda a, b, _: fp_compare(a, b, Opcode.FEQ_S),
-    Opcode.FLT_S: lambda a, b, _: fp_compare(a, b, Opcode.FLT_S),
-    Opcode.FLE_S: lambda a, b, _: fp_compare(a, b, Opcode.FLE_S),
-    Opcode.FCLASS_S: lambda a, _, __: FpResult(fp_classify(a), Fflag(0)),
-    Opcode.FCVT_W_S: lambda a, _, __: fp_to_int(a),
-    Opcode.FCVT_WU_S: lambda a, _, __: fp_to_int(a, unsigned=True),
-    Opcode.FCVT_S_W: lambda a, _, __: fp_from_int(a),
-    Opcode.FCVT_S_WU: lambda a, _, __: fp_from_int(a, unsigned=True),
-    Opcode.FMV_X_W: lambda a, _, __: FpResult(a & UINT32_MASK, Fflag(0)),
-    Opcode.FMV_W_X: lambda a, _, __: FpResult(a & UINT32_MASK, Fflag(0)),
-    Opcode.FMADD_S: lambda a, b, c: fp_fma(a, b, c),
-    Opcode.FMSUB_S: lambda a, b, c: fp_fma(a, b, c, negate_addend=True),
-    Opcode.FNMSUB_S: lambda a, b, c: fp_fma(a, b, c, negate_product=True),
-    Opcode.FNMADD_S: lambda a, b, c: fp_fma(a, b, c, negate_product=True,
-                                           negate_addend=True),
-}

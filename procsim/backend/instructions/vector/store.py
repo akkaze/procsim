@@ -1,9 +1,8 @@
 from procsim.backend.instructions.memory.store import Store
-from procsim.backend.instructions.vector.vector import Vector
 from procsim.isa.scalar import UINT32_MASK
 
 
-class VectorStore(Store, Vector):
+class VectorStore(Store):
     """Unit-stride vse32.v store consuming one 32-bit element per lane."""
 
     def __init__(self, tag, address, value, uid=None, spec_exec=None, imm=0,

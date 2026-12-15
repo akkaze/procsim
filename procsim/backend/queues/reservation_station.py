@@ -2,13 +2,12 @@ from copy import copy
 from typing import Any
 
 from procsim.backend.result import Result
-from procsim.backend.subscriber import Subscriber
 from procsim.core.logging import get_logger
 from procsim.core.pipeline_stage import PipelineStage
 
 log = get_logger('reservation_station')
 
-class ReservationStation(PipelineStage, Subscriber):
+class ReservationStation(PipelineStage):
     """A ReservationStation that buffers Instructions until all of their
     execution requirements are met.
 
@@ -83,9 +82,12 @@ class ReservationStation(PipelineStage, Subscriber):
                 self._caps_cache[cls] = caps
             assert caps, 'Instruction %r has no ExecutionUnit' % instruction
             for cap in caps:
-                idle = {u for u in self.execution_units[cap] if not u.full()}
-                if idle:
-                    unit = next(iter(idle))
+                unit = None
+                for candidate in self.execution_units[cap]:
+                    if not candidate.full():
+                        unit = candidate
+                        break
+                if unit is not None:
                     unit.feed(instruction)
                     del self.future_buffer[i - n_dispatch]
                     n_dispatch += 1

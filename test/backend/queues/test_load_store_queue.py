@@ -3,7 +3,7 @@ import unittest
 
 from procsim.backend.instructions.memory.load import Load
 from procsim.backend.instructions.memory.store import Store
-from procsim.backend.load_store_queue import LoadStoreQueue
+from procsim.backend.queues.load_store_queue import LoadStoreQueue
 from procsim.backend.result import Result
 from procsim.memory.sparse import SparseMemory
 from test.backend.bus_log import BusLog

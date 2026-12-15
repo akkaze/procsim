@@ -2,7 +2,7 @@ import unittest
 from collections import OrderedDict
 
 from procsim.cli.live_plot import LivePlot
-from procsim.core.bottleneck import REASONS
+from procsim.core.tracing.bottleneck import REASONS
 
 try:
     import matplotlib

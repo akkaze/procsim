@@ -3,7 +3,7 @@ import unittest
 
 from procsim.backend.instructions.instruction import Instruction
 from procsim.backend.instructions.scalar.integer_logical import IntegerLogical
-from procsim.backend.reservation_station import ReservationStation
+from procsim.backend.queues.reservation_station import ReservationStation
 from procsim.backend.result import Result
 from test.core.feed_log import FeedLog
 from test.core.flushable_log import FlushableLog

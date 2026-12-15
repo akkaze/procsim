@@ -1,8 +1,6 @@
 import abc
 
-from procsim.backend.subscriber import Subscriber
-
-class Instruction(Subscriber):
+class Instruction:
     """Base class for all instructions.
 
     Attributes:
@@ -11,7 +9,7 @@ class Instruction(Subscriber):
             come from ``configs/default/cpu/pipeline.yaml``.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.DELAY = 1
 
     @abc.abstractmethod

@@ -9,7 +9,7 @@ VLEN=128 对应的 4 个 32-bit lane，lane 数据统一由具名类型 `VectorV
 该类型；`FpRegisterFile` 使用 `Register` 保存
 `f0–f31`，每个寄存器是一个 32-bit IEEE 754 位模式。三个类没有继承关系，
 也不共享存储、Bank、读写端口、仲裁状态、时钟或统计。ROB 根据 `x/v/f`
-寄存器名前缀选择读写路径，FP 运算的舍入与异常标志由 `isa/fp.py` 负责。
+寄存器名前缀选择读写路径，FP 运算的舍入与异常标志由 `isa/fp/`（`state`/`bits`/`ops`/`dispatch`）负责。
 
 ## 配置
 

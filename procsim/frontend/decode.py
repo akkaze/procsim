@@ -1,16 +1,16 @@
 from copy import copy
-from dataclasses import dataclass
+from typing import Any
 
 from procsim.isa.decoder import decode_instruction
-from procsim.isa.opcode import CONDITIONAL_BRANCHES
+from procsim.isa.opcode import CONDITIONAL_BRANCH_VALUES
 from procsim.core.logging import debug_enabled, get_logger
 from procsim.core.pipeline_stage import PipelineStage
+from procsim.isa.instruction import RiscvInstruction
 from procsim.frontend.instruction import FetchedInstruction
 
 log = get_logger('decode')
 
 
-@dataclass
 class PendingInstruction:
     """A fetched instruction and the decode cycles it still needs.
 
@@ -21,6 +21,11 @@ class PendingInstruction:
 
     instruction: FetchedInstruction
     remaining: int
+
+    def __init__(self, instruction: FetchedInstruction,
+                 remaining: int) -> None:
+        self.instruction = instruction
+        self.remaining = remaining
 
 
 class Decode(PipelineStage):
@@ -33,8 +38,19 @@ class Decode(PipelineStage):
     cycles.
     """
 
-    def __init__(self, reorder_buffer, capacity=32, width=4, isa=None,
-                 depth=1, stage_latency=1):
+    reorder_buffer: Any
+    CAPACITY: int
+    width: int
+    isa: Any
+    depth: int
+    stage_latency: int
+    cycles: int
+    current_queue: list[PendingInstruction]
+    future_queue: list[PendingInstruction]
+
+    def __init__(self, reorder_buffer: Any, capacity: int = 32,
+                 width: int = 4, isa: Any = None, depth: int = 1,
+                 stage_latency: int = 1) -> None:
         super().__init__()
         if capacity < 1:
             raise ValueError('capacity must be >= 1')
@@ -57,7 +73,7 @@ class Decode(PipelineStage):
         """Cycles an instruction spends in the decode pipeline."""
         return self.depth * self.stage_latency
 
-    def feed(self, instruction):
+    def feed(self, instruction: FetchedInstruction) -> None:
         assert len(self.future_queue) < self.CAPACITY, 'Decode fed when full'
         self.future_queue.append(PendingInstruction(instruction, self.latency))
         # Building the text is the expensive part; skip it when debug is off.
@@ -66,10 +82,10 @@ class Decode(PipelineStage):
                       instruction=instruction.instruction_str,
                       queued=len(self.future_queue))
 
-    def full(self):
+    def full(self) -> bool:
         return len(self.future_queue) == self.CAPACITY
 
-    def operate(self):
+    def operate(self) -> None:
         if self.cycles % self.stage_latency != 0:
             log.debug('decode.stalled', reason='stage_period')
             return
@@ -108,32 +124,33 @@ class Decode(PipelineStage):
                           instruction=encoded.instruction_str,
                           issued=n_issue)
 
-    def trigger(self):
+    def trigger(self) -> None:
         for pending in self.future_queue:
             pending.remaining = max(0, pending.remaining - 1)
         self.cycles += 1
         self.current_queue = self.future_queue
         self.future_queue = copy(self.current_queue)
 
-    def _clear(self):
+    def _clear(self) -> None:
         log.debug('decode.flush', buffered=len(self.future_queue))
         self.cycles = 0
         self.current_queue = []
         self.future_queue = []
 
-    def flush(self):
+    def flush(self) -> None:
         self._clear()
         self.reorder_buffer.flush()
 
-    def replay(self):
+    def replay(self) -> None:
         """Discard fetched instructions without flushing retained ROB entries."""
         self._clear()
 
 
-def _decode(fetched, isa=None):
+def _decode(fetched: FetchedInstruction,
+            isa: Any = None) -> RiscvInstruction:
     if fetched.instruction is not None:
         return fetched.instruction
     decoded = decode_instruction(fetched.instruction_word, fetched.pc, isa)
-    if decoded.op in CONDITIONAL_BRANCHES:
+    if decoded.op.value in CONDITIONAL_BRANCH_VALUES:
         decoded.branch_info = fetched.branch_info
     return decoded

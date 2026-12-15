@@ -1,10 +1,10 @@
 """Live multi-panel performance dashboard for the --plot option.
 
 The dashboard only renders; all sampling happens in
-``procsim.core.trace.PerformanceTracer``, which also writes the CSV trace.
+``procsim.core.tracing.trace.PerformanceTracer``, which also writes the CSV trace.
 """
 
-from procsim.core.bottleneck import REASONS
+from procsim.core.tracing.bottleneck import REASONS
 
 SHORT_LABELS = {
     'branch_mispredict': 'branch mispredict',

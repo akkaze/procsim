@@ -2,9 +2,9 @@ import math
 import random
 import unittest
 
-from procsim.backend.load_store_queue import LoadStoreQueue
+from procsim.backend.queues.load_store_queue import LoadStoreQueue
 from procsim.backend.reorder_buffer import ReorderBuffer
-from procsim.backend.reservation_station import ReservationStation
+from procsim.backend.queues.reservation_station import ReservationStation
 from procsim.backend.result import Result
 from procsim.branch.branch_info import BranchInfo
 from procsim.config import load_config

@@ -1,3 +1,5 @@
+from typing import Any, Optional
+
 from procsim.isa.opcode import (
     CONDITIONAL_BRANCHES,
     FP_ARITHMETIC,
@@ -113,20 +115,54 @@ def _describe(op):
 # rather than the Enum (Enum.__hash__ hashes the member name).
 _OPCODE_INFO = {op.value: _describe(op) for op in Opcode}
 
+# Register names are built once: str() plus concatenation per operand was a
+# measurable part of decoding every instruction.
+_REGISTER_NAMES = {
+    'x': tuple('x%d' % index for index in range(32)),
+    'v': tuple('v%d' % index for index in range(32)),
+    'f': tuple('f%d' % index for index in range(32)),
+}
+
+
+def _register_name(prefix: str, index: int) -> str:
+    """Return the architectural name of one register operand."""
+    names = _REGISTER_NAMES.get(prefix)
+    if names is not None and 0 <= index < 32:
+        return names[index]
+    return prefix + str(index)
+
 
 class RiscvInstruction:
-    def __init__(self, op, pc, rd=None, rs1=None, rs2=None, imm=0, raw=0,
-                 vtype=None, rs3=None):
+    op: Opcode
+    pc: int
+    rd: Optional[str]
+    rs1: Optional[str]
+    rs2: Optional[str]
+    rs3: Optional[str]
+    imm: int
+    raw: int
+    vector: bool
+    vtype: Optional[int]
+    vl: Optional[int]
+    vm: int
+    branch_info: Any
+    _mnemonic: str
+    _layout: int
+
+    def __init__(self, op: Opcode, pc: int, rd: Optional[int] = None,
+                 rs1: Optional[int] = None, rs2: Optional[int] = None,
+                 imm: int = 0, raw: int = 0, vtype: Optional[int] = None,
+                 rs3: Optional[int] = None) -> None:
         if not isinstance(op, Opcode):
             raise TypeError('op must be an Opcode')
         (mnemonic, rd_prefix, rs1_prefix, rs2_prefix, rs3_prefix, vector,
          layout) = _OPCODE_INFO[op.value]
         self.op = op
         self.pc = pc
-        self.rd = rd_prefix + str(rd) if rd is not None else None
-        self.rs1 = rs1_prefix + str(rs1) if rs1 is not None else None
-        self.rs2 = rs2_prefix + str(rs2) if rs2 is not None else None
-        self.rs3 = rs3_prefix + str(rs3) if rs3 is not None else None
+        self.rd = None if rd is None else _register_name(rd_prefix, rd)
+        self.rs1 = None if rs1 is None else _register_name(rs1_prefix, rs1)
+        self.rs2 = None if rs2 is None else _register_name(rs2_prefix, rs2)
+        self.rs3 = None if rs3 is None else _register_name(rs3_prefix, rs3)
         self.imm = imm
         self.raw = raw
         self.vector = vector

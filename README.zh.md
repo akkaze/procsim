@@ -38,9 +38,9 @@ python3 setup.py build_ext --inplace
 优先导入；删除这些 `.so` 或执行 `make clean-mypyc` 即回到解释执行。
 
 少数模块刻意不参与编译（见 `setup.py`）：`__main__`（`python -m procsim` 需要
-源码）、`Clocked`/`Feedable`/`Flushable` 三个抽象 trait（mypyc 不允许解释型的
-子类继承已编译的 trait，而测试用它们做桩）、以及 Ramulator2 桥接层（测试需要
-替换模块级符号，编译后的模块无法被 monkeypatch）。
+源码）、`Clocked` 基类（用 `@mypyc_attr(allow_interpreted_subclasses=True)` 允许
+测试桩以解释型子类继承）、以及 Ramulator2 桥接层（测试需要替换模块级符号，
+编译后的模块无法被 monkeypatch）。
 
 ### 运行程序
 

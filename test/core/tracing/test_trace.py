@@ -3,7 +3,7 @@ import os
 import tempfile
 import unittest
 
-from procsim.core.trace import PerformanceTracer
+from procsim.core.tracing.trace import PerformanceTracer
 
 
 class _FakeSoC:

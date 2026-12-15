@@ -7,6 +7,10 @@ from procsim.isa.scalar import UINT32_MASK
 class Predictor(abc.ABC):
     """A Predictor predicts the result of a conditional branch instruction."""
 
+    def __init__(self) -> None:
+        # Keep subclasses' super().__init__() within the native class hierarchy.
+        pass
+
     @abc.abstractmethod
     def predict(self, instruction):
         """Return BranchInfo for the conditional branch instruction."""

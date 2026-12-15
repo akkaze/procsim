@@ -9,6 +9,10 @@ LOADS = frozenset((Opcode.LB, Opcode.LH, Opcode.LW,
                    Opcode.LBU, Opcode.LHU))
 STORES = frozenset((Opcode.SB, Opcode.SH, Opcode.SW))
 HALTS = frozenset((Opcode.ECALL, Opcode.EBREAK))
+# Hot-path membership tests use the integer value: Enum.__hash__ hashes the
+# member name, which is noticeably slower than hashing an int.
+CONDITIONAL_BRANCH_VALUES = frozenset(op.value for op in CONDITIONAL_BRANCHES)
+HALT_VALUES = frozenset(op.value for op in HALTS)
 IMMEDIATE_ALU = frozenset((
     Opcode.ADDI, Opcode.SLTI, Opcode.SLTIU, Opcode.XORI,
     Opcode.ORI, Opcode.ANDI, Opcode.SLLI, Opcode.SRLI, Opcode.SRAI,

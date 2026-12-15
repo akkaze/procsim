@@ -1,11 +1,10 @@
 from procsim.backend.instructions.memory.memory_access import MemoryAccess
-from procsim.backend.instructions.vector.vector import Vector
 from procsim.backend.result import Result
 from procsim.isa.scalar import UINT32_MASK
 from procsim.isa.vector import VectorValue
 
 
-class VectorLoad(MemoryAccess, Vector):
+class VectorLoad(MemoryAccess):
     """Unit-stride vle32.v load returning one 32-bit element per lane."""
 
     is_write = False

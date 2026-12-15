@@ -3,7 +3,7 @@ from procsim.branch.predictor import Predictor
 class Static(Predictor):
     """A Static Predictor ignores all received information."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
 
     def receive(self, addr, taken):

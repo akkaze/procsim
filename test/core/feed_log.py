@@ -1,6 +1,4 @@
-from procsim.core.feedable import Feedable
-
-class FeedLog(Feedable):
+class FeedLog:
     """FeedLog logs all values fed to it and is never full.
 
     Attributes:

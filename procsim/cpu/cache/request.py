@@ -1,5 +1,7 @@
 from dataclasses import dataclass
-from typing import Optional
+from typing import Any, Optional
+
+from procsim.cpu.cache.mshr import MSHR
 
 
 @dataclass(frozen=True)
@@ -18,7 +20,13 @@ class RequestId:
 class CacheRequest:
     """A byte-addressed cache or lower-memory request."""
 
-    def __init__(self, uid, address, is_write=False, burst_type='INCR'):
+    uid: Any
+    address: int
+    is_write: bool
+    burst_type: str
+
+    def __init__(self, uid: Any, address: int, is_write: bool = False,
+                 burst_type: str = 'INCR') -> None:
         self.uid = uid
         self.address = address
         self.is_write = is_write
@@ -26,7 +34,20 @@ class CacheRequest:
 
 
 class CacheAccess:
-    def __init__(self, request, access_latency, counted=True):
+    uid: Any
+    address: int
+    is_write: bool
+    remaining_latency: int
+    counted: bool
+    stage: str
+    victim_way: Any
+    victim: Any
+    line_request: Any
+    line_address: Any
+    mshr: Optional[MSHR]
+
+    def __init__(self, request: Any, access_latency: int,
+                 counted: bool = True) -> None:
         self.uid = request.uid
         self.address = request.address
         self.is_write = request.is_write

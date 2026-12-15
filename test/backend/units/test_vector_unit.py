@@ -3,8 +3,8 @@ import unittest
 from procsim.backend.instructions.vector.integer import VectorInteger
 from procsim.backend.instructions.vector.load import VectorLoad
 from procsim.backend.instructions.vector.store import VectorStore
-from procsim.backend.instructions.vector.vector import Vector
-from procsim.backend.vector_unit import VectorUnit
+from procsim.backend.instructions.instruction import Instruction
+from procsim.backend.units.vector_unit import VectorUnit
 from procsim.isa.opcode import Opcode
 from procsim.isa.vector import VectorValue
 
@@ -35,16 +35,17 @@ class TestVectorInteger(unittest.TestCase):
                          VectorValue((9, 9, 9, 9)))
 
     def test_vector_base_is_dispatch_capability(self):
-        instructions = (
-            VectorInteger('ROB0', Opcode.VADD_VV, VectorValue((1, 2, 3, 4)),
-                          VectorValue((10, 20, 30, 40)), 4),
-            VectorLoad('ROB1', 0, vl=4),
-            VectorStore('ROB2', 0, VectorValue((1, 2, 3, 4)), vl=4),
-        )
-        for instruction in instructions:
-            self.assertIsInstance(instruction, Vector)
-            self.assertEqual(instruction.vl, 4)
-        self.assertEqual(VectorUnit(None).capability(), Vector)
+        # VectorInteger is the dispatch capability of VectorUnit; the memory
+        # vector ops go through the LoadStoreQueue instead of the RS.
+        instruction = VectorInteger('ROB0', Opcode.VADD_VV,
+                                    VectorValue((1, 2, 3, 4)),
+                                    VectorValue((10, 20, 30, 40)), 4)
+        self.assertIsInstance(instruction, Instruction)
+        self.assertEqual(VectorUnit(None).capability(), VectorInteger)
+        for mem_instruction in (VectorLoad('ROB1', 0, vl=4),
+                                VectorStore('ROB2', 0, VectorValue((1, 2, 3, 4)),
+                                            vl=4)):
+            self.assertEqual(mem_instruction.vl, 4)
 
 
 if __name__ == '__main__':

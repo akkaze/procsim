@@ -1,10 +1,10 @@
 import unittest
 
 from rv_asm import assemble_source
-from procsim.backend.integer_unit import IntegerUnit
-from procsim.backend.load_store_queue import LoadStoreQueue
+from procsim.backend.units.integer_unit import IntegerUnit
+from procsim.backend.queues.load_store_queue import LoadStoreQueue
 from procsim.backend.reorder_buffer import ReorderBuffer
-from procsim.backend.reservation_station import ReservationStation
+from procsim.backend.queues.reservation_station import ReservationStation
 from procsim.config import load_config
 from procsim.core.clock import Clock
 from procsim.core.end_of_program import EndOfProgram

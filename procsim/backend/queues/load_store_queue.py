@@ -7,14 +7,13 @@ from procsim.backend.instructions.memory.store import Store
 from procsim.backend.instructions.vector.load import VectorLoad
 from procsim.backend.instructions.vector.store import VectorStore
 from procsim.backend.result import Result
-from procsim.backend.subscriber import Subscriber
 from procsim.core.logging import get_logger
 from procsim.core.pipeline_stage import PipelineStage
 from procsim.isa.scalar import UINT32_MASK
 
 log = get_logger('load_store_queue')
 
-class LoadStoreQueue(PipelineStage, Subscriber):
+class LoadStoreQueue(PipelineStage):
     """Memory-ordering LSQ with speculative loads and selective replay.
 
     Args:
@@ -103,8 +102,10 @@ class LoadStoreQueue(PipelineStage, Subscriber):
         return len(self.future_queue) == self.CAPACITY
 
     def operate(self) -> None:
+        memory = self.memory
+        timed = memory.is_timed
         for entry in self.cancelled_memory[:]:
-            if self.memory.complete(entry):
+            if memory.complete(entry):
                 log.debug('load_store_queue.cancelled_complete',
                           tag=entry.tag,
                           uid=entry.uid,
@@ -184,9 +185,9 @@ class LoadStoreQueue(PipelineStage, Subscriber):
             if not entry.is_write and speculative:
                 self.speculative_load_execution.add(entry.uid)
 
-            if self.memory.is_timed and not entry.forwarded:
+            if timed and not entry.forwarded:
                 if not entry.memory_pending:
-                    if not self.memory.request(entry):
+                    if not memory.request(entry):
                         log.debug('load_store_queue.memory_blocked',
                                   tag=entry.tag,
                                   uid=entry.uid,
@@ -201,7 +202,7 @@ class LoadStoreQueue(PipelineStage, Subscriber):
                               uid=entry.uid,
                               address=entry.address,
                               write=entry.is_write)
-                if not self.memory.complete(entry):
+                if not memory.complete(entry):
                     if entry.is_write:
                         unk_addr.update(self._access_addresses(entry))
                     next_idx += 1
@@ -213,8 +214,8 @@ class LoadStoreQueue(PipelineStage, Subscriber):
 
             load_addresses: Optional[set[int]] = (
                 self._access_addresses(entry) if not entry.is_write else None)
-            result = entry.execute(self.memory)  # type: ignore[call-arg]
-            if isinstance(entry, Store) and self.memory.is_timed:
+            result = entry.execute(memory)  # type: ignore[call-arg]
+            if timed and isinstance(entry, Store):
                 result = Result(entry.tag, entry.value)
             log.debug('load_store_queue.execute',
                       tag=entry.tag,

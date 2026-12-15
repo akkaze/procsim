@@ -14,7 +14,7 @@ class Store(MemoryAccess):
     is_write = True
 
     def __init__(self, tag, address, value, uid=None, spec_exec=None, imm=0,
-                 size=4):
+                 size=4) -> None:
         super().__init__(tag, address, uid, spec_exec, imm)
         self.value = value
         self.size = size

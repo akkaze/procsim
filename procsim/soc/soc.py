@@ -1,4 +1,4 @@
-from procsim.core.bottleneck import BottleneckProfiler
+from procsim.core.tracing.bottleneck import BottleneckProfiler
 from procsim.core.clock import Clock
 from procsim.cpu.processor import Processor, ProcessorOptions
 from procsim.memory import AXI4MemoryPort, MainMemory, TimedMemory

@@ -2,7 +2,7 @@ import unittest
 
 from procsim.backend.instructions.scalar.integer_logical import IntegerLogical
 from procsim.isa.opcode import Opcode
-from procsim.backend.integer_unit import IntegerUnit
+from procsim.backend.units.integer_unit import IntegerUnit
 from procsim.backend.result import Result
 from test.backend.bus_log import BusLog
 

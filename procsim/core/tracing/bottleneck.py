@@ -27,10 +27,26 @@ class BottleneckProfiler(Clocked):
         enabled: If False, sampling is skipped and the report is omitted.
     """
 
+    processor: object
+    enabled: bool
+    n_cycles: int
+    counts: dict
+    current_reason: object
+    rob: object
+    fetch: object
+    superscalar_width: int
+    _last_committed: int
+    _last_fetched: int
+    _last_flushes: int
+    _last_violations: int
+
     def __init__(self, processor, enabled=True):
         super().__init__()
         self.processor = processor
         self.enabled = enabled
+        self.rob = processor.reorder_buffer
+        self.fetch = processor.fetch
+        self.superscalar_width = processor.superscalar_width
         self.n_cycles = 0
         self.counts = OrderedDict((reason, 0) for reason in REASONS)
         self.current_reason = None
@@ -46,8 +62,8 @@ class BottleneckProfiler(Clocked):
     def operate(self):
         if not self.enabled:
             return
-        rob = self.processor.reorder_buffer
-        fetch = self.processor.fetch
+        rob = self.rob
+        fetch = self.fetch
         committed = rob.n_committed - self._last_committed
         fetched = fetch.n_instructions_fetched - self._last_fetched
         flushes = rob.n_flushes - self._last_flushes
@@ -58,34 +74,37 @@ class BottleneckProfiler(Clocked):
         self._last_violations = rob.n_memory_order_violations
         self.n_cycles += 1
 
+        block = rob.commit_block_reason
+        stall = fetch.stall_reason
+
         if flushes:
             reason = 'branch_mispredict'
         elif committed or fetched:
-            if rob.commit_block_reason == 'not_done':
+            if block == 'not_done':
                 reason = 'execution_latency'
-            elif rob.commit_block_reason in ('speculative', 'control'):
+            elif block in ('speculative', 'control'):
                 reason = 'in_order_commit'
-            elif rob.commit_block_reason == 'replay':
+            elif block == 'replay':
                 reason = 'memory_order_replay'
-            elif committed >= self.processor.superscalar_width:
+            elif committed >= self.superscalar_width:
                 reason = 'throughput'
-            elif fetch.stall_reason == 'icache':
+            elif stall == 'icache':
                 reason = 'instruction_fetch'
-            elif fetch.stall_reason == 'decode_full':
+            elif stall == 'decode_full':
                 reason = 'front_end_full'
             else:
                 reason = 'pipeline_drain'
         elif violations:
             reason = 'memory_order_replay'
-        elif fetch.stall_reason == 'icache':
+        elif stall == 'icache':
             reason = 'instruction_fetch'
-        elif fetch.stall_reason == 'decode_full':
+        elif stall == 'decode_full':
             reason = 'front_end_full'
-        elif rob.commit_block_reason == 'not_done':
+        elif block == 'not_done':
             reason = 'execution_latency'
-        elif rob.commit_block_reason in ('speculative', 'control'):
+        elif block in ('speculative', 'control'):
             reason = 'in_order_commit'
-        elif rob.commit_block_reason == 'replay':
+        elif block == 'replay':
             reason = 'memory_order_replay'
         else:
             reason = 'pipeline_drain'
