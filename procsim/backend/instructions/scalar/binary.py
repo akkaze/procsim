@@ -1,3 +1,5 @@
+from typing import Any
+
 from procsim.backend.instructions.instruction import Instruction
 from procsim.backend.result import Result
 
@@ -9,6 +11,11 @@ class Binary(Instruction):
         operation: Binary operation to apply to operand_1 and operand_2.
         operand_1, operand_2: Operands for operation.
     """
+
+    tag: str
+    operation: Any
+    operand_1: Any
+    operand_2: Any
 
     def __init__(self, tag, operation, operand_1, operand_2):
         super().__init__()

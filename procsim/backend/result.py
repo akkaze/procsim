@@ -18,7 +18,7 @@ class Result:
             (default Register)
     """
 
-    tag: Any
+    tag: str
     value: Any
     typ: Any
     flags: int

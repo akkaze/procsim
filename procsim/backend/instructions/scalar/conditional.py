@@ -14,7 +14,7 @@ class Conditional(Branch):
         operand_1, operand_2: Operands for the condition.
     """
 
-    tag: Any
+    tag: str
     operation: Any
     operand_1: Any
     operand_2: Any

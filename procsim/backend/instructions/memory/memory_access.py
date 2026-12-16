@@ -16,7 +16,7 @@ class MemoryAccess(Instruction):
         imm: Byte offset added to the base address.
     """
 
-    tag: Any
+    tag: str
     base: Any
     imm: int
     burst_type: str

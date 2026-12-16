@@ -10,7 +10,7 @@ from procsim.isa.vector import VLMAX, VECTOR_ALU_OPERATIONS, VectorValue
 class VectorInteger(Instruction):
     """RV32V integer operation on e32 elements with LMUL=1."""
 
-    tag: Any
+    tag: str
     operation: Any
     vector: Any
     operand: Any

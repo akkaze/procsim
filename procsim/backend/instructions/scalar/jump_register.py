@@ -17,7 +17,7 @@ class JumpRegister(Branch):
         imm: Sign-extended byte offset.
     """
 
-    tag: Any
+    tag: str
     operand: Any
     imm: int
 

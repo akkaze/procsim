@@ -107,6 +107,21 @@ description: procsim 项目自带的 mypyc 编译加速规范，覆盖构建流�
 - 推论：`L1Cache.request/complete` 的参数必须保持 `Any`（duck typed），**不能**收窄成 `CacheRequest`：L1D 直接被 LSQ 拿 `Load`/`Store` 指令对象调用。想省动态属性读取就在函数开头把 `uid/address/is_write` 各取一次存局部变量，再以基本类型传给 `CacheAccess.__init__`。
 - 实测：i-cache 命中往返 0.73 µs → 0.49 µs（`RequestId` 0.07 + `CacheRequest` 0.08 + read 0.10 为下限）；`ipc_peak` 0.67s → 0.64s，纯 Python 1.10s → 1.03s。**语义验证手法**：`git worktree add /tmp/base_head HEAD`，让上一提交跑纯 Python 基准，`diff` 两边仿真报告（过滤沙箱警告）应逐字节相同。
 
+### 15. 联合类型属性并不比 `Any` 慢；`str` 属性当字典键更快
+- 曾经的经验（**已推翻**）：“把 `int | str` 这类联合字段写成注解，mypyc 会插入运行期检查，所以只会持平或更慢，因此这些字段应保持 `Any`。”
+- 推翻依据（`mypyc` 直接编译对照微基准，20 万次同模式操作，取三轮中位）：
+  | 写法 | 耗时 | 相对 `Any` |
+  |------|------|-----------|
+  | operand `Any` | 0.1256s | — |
+  | operand `int \| str` | 0.1235s | 持平（-1.7%，噪声内） |
+  | `tag: Any` 当字典键 | 0.1001s | — |
+  | `tag: str` 当字典键 | 0.0895s | **-10.6%** |
+- 结论与做法：
+  1. 联合字段可以按语义标注，不会变慢；**但也没有收益**，所以本项目仍保留 `Any`（避免为了零收益去承担陷阱 9 的 unbox 风险）。
+  2. **纯 `str` 字段值得标**：`IntegerLogical/Conditional/JumpRegister/Floating/VectorInteger/MemoryAccess/Binary` 的 `tag` 与 `Result.tag` 已标 `str`，因为 tag 在 ROB 里就是字典键（`future_queue[result.tag]`）。
+  3. 前提是先审计赋值来源：本项目所有 `tag` 都是 `'ROB<n>'` 字符串（生产 `_tag()`、测试字面量），可安全收窄；`operation` 则**不能**标 `Opcode`——[test_reservation_station.py] 直接传 lambda。
+- 复现方法：`.venv/bin/python -m mypyc /tmp/union_bench.py`，再用 `/tmp/procsim_py` 跑同名脚本（`.so` 优先），对比各变体耗时。
+
 ## 五、诊断技法
 
 > **硬规则：不要修改 `.venv` 里的 mypyc 源码。** 需要插桩时只在 `/tmp` 的纯源码副本上改；万不得已临时改动了 `.venv`，调试完必须立刻还原：改回原语句、把移走的 `.so` 移回原位、删掉 `__pycache__` 里对应的 `.pyc`，然后确认 `import` 又回到 `.so`。
@@ -161,6 +176,8 @@ PYTHONPATH=/tmp/procsim_mypy_pure_v2 .venv/bin/python setup.py build_ext --inpla
 | 同版本纯 Python | 1.10s |
 | + 取指请求身份去对象化（int uid / 无元组哈希）（编译） | 0.64s |
 | 同版本纯 Python | 1.03s |
+| + `tag`/`Result.tag` 标 `str`（编译） | 0.63s |
+| 同版本纯 Python | 1.06s |
 
 注 1：早期"全 native 化收益为 0"的结论是"只 native 化、没配完整注解"的错误组合测得，已被微基准推翻，不要再引用。
 

@@ -16,7 +16,7 @@ class Floating(Instruction):
     ``None`` so that unary and fused operations share one instruction class.
     """
 
-    tag: Any
+    tag: str
     operation: Any
     operand_1: Any
     operand_2: Any
