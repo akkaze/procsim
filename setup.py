@@ -28,11 +28,18 @@ except ImportError:  # pragma: no cover - build-time dependency
 # every pipeline component now compiles to a mypyc native class. Third-party
 # imports (structlog, yaml, elftools, ...) are resolved at runtime, so mypyc only
 # needs to skip analysing them during the build.
+#
+# ``cli/live_plot`` stays interpreted: the dashboard is I/O-bound (no speedup
+# from compiling), and its lazily initialised matplotlib state is set through
+# dynamic attributes that mypyc native classes do not accept in all build
+# environments (CI compiles it as a standalone module and the tests fail with
+# ``AttributeError: 'LivePlot' object has no attribute 'plt'``).
 MYPY_FLAGS = [
     '--ignore-missing-imports',
     '--exclude', 'procsim/__main__[.]py',
     '--exclude', 'procsim/memory/main_memory[.]py',
     '--exclude', 'procsim/memory/ramulator2[.]py',
+    '--exclude', 'procsim/cli/live_plot[.]py',
 ]
 
 setup(

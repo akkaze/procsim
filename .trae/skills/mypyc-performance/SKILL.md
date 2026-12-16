@@ -122,6 +122,12 @@ description: procsim 项目自带的 mypyc 编译加速规范，覆盖构建流�
   3. 前提是先审计赋值来源：本项目所有 `tag` 都是 `'ROB<n>'` 字符串（生产 `_tag()`、测试字面量），可安全收窄；`operation` 则**不能**标 `Opcode`——[test_reservation_station.py] 直接传 lambda。
 - 复现方法：`.venv/bin/python -m mypyc /tmp/union_bench.py`，再用 `/tmp/procsim_py` 跑同名脚本（`.so` 优先），对比各变体耗时。
 
+### 16. CI 与本地 mypyc 分组不同，可能出现“仅 CI 失败”的原生类属性错误
+- 现象：`procsim/cli/live_plot.py` 本地编译模式 9 个测试全过，GitHub Actions 上 5 个构造 `LivePlot` 的测试全挂：`AttributeError: 'LivePlot' object has no attribute 'plt'`（`__init__` 里 `self.plt = plt` 一行）。
+- 线索：本地全包是一个约 96 模块的单一 SCC，编成一个 `__native_*.c`；CI 日志却按模块单独 `building 'procsim.cli.live_plot' extension`（独立 `build/procsim/cli/live_plot.c`）。**分组策略随环境/依赖解析结果变化，原生类行为不能只在本地验证。**
+- 处置：`cli/live_plot` 这类 I/O 密集、零编译收益的模块直接从 mypyc 排除（`--exclude procsim/cli/live_plot[.]py`），保持解释执行；该模块无人继承，排除不影响其它类。
+- 教训：涉及原生类属性/继承的改动，本地全绿不代表 CI 全绿；合并前必须等 CI 的 mypyc 测试步骤跑完。
+
 ## 五、诊断技法
 
 > **硬规则：不要修改 `.venv` 里的 mypyc 源码。** 需要插桩时只在 `/tmp` 的纯源码副本上改；万不得已临时改动了 `.venv`，调试完必须立刻还原：改回原语句、把移走的 `.so` 移回原位、删掉 `__pycache__` 里对应的 `.pyc`，然后确认 `import` 又回到 `.so`。
