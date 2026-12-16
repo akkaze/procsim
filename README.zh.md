@@ -7,6 +7,12 @@ RV32IM 整数指令集、RV32F 单精度浮点扩展以及 RVV 向量扩展的�
 内置取指/解码/乱序执行/按序提交流水线、静态与动态分支预测、多 Bank 寄存器堆、
 CPU 内部 L1I/L1D Cache、AXI4 总线以及基于 Ramulator2 的 DDR4 DRAM 时序模型。
 
+![procsim 实时性能仪表盘](assets/demo.gif)
+
+*六面板实时仪表盘：指令吞吐率、前端供给、ROB 占用、分支预测准确率、缓存命中率
+与瓶颈分布。可用 `python -m procsim --no-console-output --plot-gif assets/demo.gif
+programs/ipc_peak.S` 重新生成。*
+
 ## 快速开始
 
 ### 环境要求
