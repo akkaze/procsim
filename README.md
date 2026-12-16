@@ -2,6 +2,12 @@
 
 [简体中文](README.zh.md)
 
+![procsim live performance dashboard](assets/demo.gif)
+
+*Live six-panel dashboard — throughput, front-end supply, ROB occupancy, branch
+accuracy, cache hit rate and bottleneck breakdown. Recorded with
+`python -m procsim --no-console-output --plot-gif assets/demo.gif programs/ipc_peak.S`.*
+
 ## Usage
 
 procsim executes statically linked RV32IM/RV32F/RVV ELF executables. Assembly
