@@ -24,7 +24,9 @@ class RequestId:
         self.source = source
         self.index = index
         self.kind = kind
-        self._hash = hash((source, index, kind))
+        # Combine the fields directly: hashing a tuple allocates one object per
+        # request identity, and every cache access creates one.
+        self._hash = hash(source) ^ (index * 1000003) ^ hash(kind)
 
     def __hash__(self) -> int:
         return self._hash
@@ -71,11 +73,12 @@ class CacheAccess:
     line_address: Any
     mshr: Optional[MSHR]
 
-    def __init__(self, request: Any, access_latency: int,
-                 counted: bool = True, issue_cycle: int = 0) -> None:
-        self.uid = request.uid
-        self.address = request.address
-        self.is_write = request.is_write
+    def __init__(self, uid: Any, address: int, is_write: bool,
+                 access_latency: int, counted: bool = True,
+                 issue_cycle: int = 0) -> None:
+        self.uid = uid
+        self.address = address
+        self.is_write = is_write
         self.remaining_latency = access_latency
         self.issue_cycle = issue_cycle
         self.counted = counted

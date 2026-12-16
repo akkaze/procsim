@@ -1,7 +1,7 @@
 from typing import Any, Optional
 
 from procsim.branch.branch_info import BranchInfo
-from procsim.cpu.cache import CacheRequest, RequestId
+from procsim.cpu.cache import CacheRequest
 from procsim.core.clocked import Clocked
 from procsim.frontend.decode import decode_instruction
 from procsim.frontend.instruction import FetchedInstruction
@@ -143,40 +143,53 @@ class Fetch(Clocked):
             return self._decode_and_advance(word, address)
 
         self._fill_requests()
-        pending = self.pending_fetch
-        if pending is None:
+        pending_fetches = self.pending_fetches
+        if not pending_fetches:
             self.stall_reason = 'icache'
             return None
-        if not self.instruction_cache.complete(pending):
+        pending = pending_fetches[0]
+        cache = self.instruction_cache
+        if not cache.complete(pending):
             self.stall_reason = 'icache'
             return None
-        self.pending_fetches.pop(0)
+        del pending_fetches[0]
+        address = pending.address
         if debug_enabled():
-            log.debug('fetch.cache_complete', pc=pending.address)
-        word = self.instruction_cache.read(pending.address, INSTRUCTION_BYTES)
-        return self._decode_and_advance(word, pending.address)
+            log.debug('fetch.cache_complete', pc=address)
+        word = cache.read(address, INSTRUCTION_BYTES)
+        return self._decode_and_advance(word, address)
 
     def _fill_requests(self) -> None:
-        if self.request_pc is None:
+        request_pc = self.request_pc
+        if request_pc is None:
             return
-        while len(self.pending_fetches) < self.outstanding_requests:
-            address = self.request_pc
+        cache = self.instruction_cache
+        pending_fetches = self.pending_fetches
+        outstanding_requests = self.outstanding_requests
+        # A plain integer sequence is enough: cache identities only have to be
+        # unique among the requests that are in flight.
+        sequence = self.fetch_sequence
+        while len(pending_fetches) < outstanding_requests:
+            address = request_pc
             if address % INSTRUCTION_BYTES != 0:
                 raise ValueError('instruction address 0x%x is not 4-byte '
                                  'aligned' % address)
-            request = CacheRequest(RequestId('fetch', self.fetch_sequence),
-                                   address)
-            self.fetch_sequence += 1
+            request = CacheRequest(sequence, address)
+            sequence += 1
             self._prefetch_next_line(address)
-            if not self.instruction_cache.request(request):
+            if not cache.request(request):
                 if debug_enabled():
                     log.debug('fetch.cache_blocked', pc=address)
+                self.fetch_sequence = sequence
+                self.request_pc = request_pc
                 return
-            self.pending_fetches.append(request)
+            pending_fetches.append(request)
             self.pending_fetch_valid = True
             if debug_enabled():
                 log.debug('fetch.cache_request', pc=address)
-            self.request_pc = (address + INSTRUCTION_BYTES) & UINT32_MASK
+            request_pc = (address + INSTRUCTION_BYTES) & UINT32_MASK
+        self.fetch_sequence = sequence
+        self.request_pc = request_pc
 
     def _prefetch_next_line(self, address: int) -> None:
         if not self.prefetch_next_line:

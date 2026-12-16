@@ -111,22 +111,27 @@ class L1Cache(Clocked):
         self._store_word(word_address + WORD_BYTES, next)
 
     def request(self, instruction: Any, counted: bool = True) -> bool:
-        if instruction.uid in self.accesses:
+        # The L1 data cache also receives instruction objects, so the request
+        # is duck typed; read each attribute once instead of per check.
+        uid = instruction.uid
+        if uid in self.accesses:
             if debug_enabled():
-                self.log.debug('cache.request_blocked', uid=instruction.uid,
+                self.log.debug('cache.request_blocked', uid=uid,
                                address=instruction.address)
             return False
-        if self.read_only and instruction.is_write:
+        address = instruction.address
+        is_write = instruction.is_write
+        if self.read_only and is_write:
             raise ValueError('instruction cache cannot accept writes')
-        if not 0 <= instruction.address < len(self.backing):
-            raise IndexError('cache address %r out of range' % instruction.address)
+        if not 0 <= address < len(self.backing):
+            raise IndexError('cache address %r out of range' % address)
 
-        access = CacheAccess(instruction, self.access_latency, counted,
-                             issue_cycle=self.clock.n_ticks)
-        self.accesses[access.uid] = access
+        access = CacheAccess(uid, address, is_write, self.access_latency,
+                             counted, issue_cycle=self.clock.n_ticks)
+        self.accesses[uid] = access
         if counted:
             self.n_accesses += 1
-            if access.is_write:
+            if is_write:
                 self.n_stores += 1
             else:
                 self.n_loads += 1

@@ -401,7 +401,9 @@ class MultiRequestCache:
         if request.uid in self.pending:
             return False
         self.pending[request.uid] = self.latency
-        if request.uid.kind != 'prefetch':
+        # Demand fetches identify themselves with plain integers; only the
+        # prefetch requests carry a RequestId that names their kind.
+        if getattr(request.uid, 'kind', None) != 'prefetch':
             self.requested.append(request.address)
         return True
 

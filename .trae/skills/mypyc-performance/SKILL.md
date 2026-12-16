@@ -101,6 +101,12 @@ description: procsim 项目自带的 mypyc 编译加速规范，覆盖构建流�
 - 注意：验证日志时要在被测组件**构造之前**调用 `configure_logging(debug=True)`，因为 `bind()` 出来的 filtering logger 可能保留构造时的级别；否则会误判为日志被吞。
 - 实测：i-cache 命中往返（request+complete+read）由合入 `issue_cycle` 后的 1.14 µs 降至 0.73 µs；`Fetch.operate` 总耗时约 0.134 s → 0.108 s。
 
+### 14. 热路径上一次性的"身份对象"不值得分配
+- 取指顺序请求原先用 `RequestId('fetch', seq)` 作 uid，只为在 `accesses` 字典里当键；它带 `source/index/kind` 三个字段和预存哈希，每条指令一次分配 + 一次 tuple 哈希（实测 `RequestId(...)` ≈ 0.20 µs，改掉 tuple 哈希后 0.07 µs）。
+- 处置：**只在需要区分来源/种类的地方用 `RequestId`**（`prefetch`/`fill`/`writeback`），顺序取指直接用单调递增的 int 作为 uid——`uid: Any` 本就是"不透明身份"，`accesses` 与 `MSHR.waiters` 只做相等判断。注意测试替身里对 `request.uid.kind` 的检查要改成 `getattr(request.uid, 'kind', None)`。
+- 推论：`L1Cache.request/complete` 的参数必须保持 `Any`（duck typed），**不能**收窄成 `CacheRequest`：L1D 直接被 LSQ 拿 `Load`/`Store` 指令对象调用。想省动态属性读取就在函数开头把 `uid/address/is_write` 各取一次存局部变量，再以基本类型传给 `CacheAccess.__init__`。
+- 实测：i-cache 命中往返 0.73 µs → 0.49 µs（`RequestId` 0.07 + `CacheRequest` 0.08 + read 0.10 为下限）；`ipc_peak` 0.67s → 0.64s，纯 Python 1.10s → 1.03s。**语义验证手法**：`git worktree add /tmp/base_head HEAD`，让上一提交跑纯 Python 基准，`diff` 两边仿真报告（过滤沙箱警告）应逐字节相同。
+
 ## 五、诊断技法
 
 > **硬规则：不要修改 `.venv` 里的 mypyc 源码。** 需要插桩时只在 `/tmp` 的纯源码副本上改；万不得已临时改动了 `.venv`，调试完必须立刻还原：改回原语句、把移走的 `.so` 移回原位、删掉 `__pycache__` 里对应的 `.pyc`，然后确认 `import` 又回到 `.so`。
@@ -153,6 +159,8 @@ PYTHONPATH=/tmp/procsim_mypy_pure_v2 .venv/bin/python setup.py build_ext --inpla
 | 同版本纯 Python（解码优化同时受益） | 1.14s |
 | + i-cache 往返记账合并与日志快路径（编译） | 0.67s |
 | 同版本纯 Python | 1.10s |
+| + 取指请求身份去对象化（int uid / 无元组哈希）（编译） | 0.64s |
+| 同版本纯 Python | 1.03s |
 
 注 1：早期"全 native 化收益为 0"的结论是"只 native 化、没配完整注解"的错误组合测得，已被微基准推翻，不要再引用。
 
@@ -183,6 +191,13 @@ PYTHONPATH=/tmp/procsim_mypy_pure_v2 .venv/bin/python setup.py build_ext --inpla
 1. `CacheAccess` 自带 `issue_cycle`，移除每次访问都要插入、完成时再弹出的 `issue_cycles` 字典；`average_latency_cpu_cycles` 改从 `accesses` 里统计 outstanding，口径不变。该项单独跑端到端仍在 0.69–0.70s 噪声内，不要单独宣称收益。
 2. `L1Cache.request/complete/_lookup` 与 `Fetch._fill_requests/_fetch_next` 的日志在调用点用 `debug_enabled()` 挡住（陷阱 13），是本轮主要收益。合计使命中往返微基准 1.25 µs → 0.73 µs，端到端五轮中位数 0.69s → 0.67s；纯 Python 同时从 1.14s → 1.10s。
 未做"命中即绕过 request 队列"：默认 `outstanding_requests=4` 且启用预取，直接跳过会改变后续 miss 的提前发射与 MSHR 并行度，不属于无语义变化的优化。
+
+注 7：0.67s → 0.64s（-4.5%）是在 i-cache 往返上继续抠"每指令一次的对象与属性访问"（陷阱 14）：
+1. 取指请求 uid 由 `RequestId('fetch', seq)` 改为单调 int，去掉每指令一次身份对象分配。
+2. `RequestId.__init__` 的 `hash((source, index, kind))` 改为 `hash(source) ^ (index * 1000003) ^ hash(kind)`，省掉每个身份一个元组（该项对 fill/writeback/prefetch 同样受益）。
+3. `CacheAccess.__init__` 改收 `uid/address/is_write` 基本类型，不再从 `Any` 请求对象做 3 次动态属性读取；`L1Cache.request` 开头把三个属性各取一次存局部变量。
+4. `Fetch._fill_requests` 把 `instruction_cache`/`pending_fetches`/`outstanding_requests` 提成局部变量（`self.instruction_cache` 是 `Any`，每次动态 getattr）；`_fetch_next` 内联队首读取并用 `del lst[0]` 取代 `pop(0)` 的返回值。
+语义验证：与上一提交的纯 Python 仿真报告逐字节比对一致（见陷阱 14 的 worktree 手法），说明周期、提交数、缓存统计都没变。
 
 ## 八、维护（时刻补充）
 
