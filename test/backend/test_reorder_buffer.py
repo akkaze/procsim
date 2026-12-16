@@ -2,11 +2,13 @@ import math
 import random
 import unittest
 
-from procsim.backend.load_store_queue import LoadStoreQueue
+from procsim.backend.queues.load_store_queue import LoadStoreQueue
 from procsim.backend.reorder_buffer import ReorderBuffer
-from procsim.backend.reservation_station import ReservationStation
+from procsim.backend.queues.reservation_station import ReservationStation
 from procsim.backend.result import Result
 from procsim.branch.branch_info import BranchInfo
+from procsim.config import load_config
+from procsim.core.pipeline_timing import PipelineTiming
 from procsim.cpu.register_file import RegisterFile
 from procsim.cpu.vector_register_file import VectorRegisterFile
 from procsim.isa.instruction import RiscvInstruction
@@ -21,6 +23,10 @@ def zero_registers():
     return {'x%d' % index: 0 for index in range(32)}
 
 
+def default_timing():
+    return PipelineTiming.from_config(load_config(None))
+
+
 class TestReorderBuffer(unittest.TestCase):
 
     def setUp(self):
@@ -29,6 +35,7 @@ class TestReorderBuffer(unittest.TestCase):
         self.bus = BusLog()
         self.log = FeedLog()
         self.lsq = LoadStoreQueue(self.memory, self.bus, capacity=32)
+        self.timing = default_timing()
         self.next_pc = 0
 
     def generate_add(self, cap=None):
@@ -45,7 +52,8 @@ class TestReorderBuffer(unittest.TestCase):
         for _ in range(100):
             invalid = random.randint(-1000, 0)
             with self.assertRaises(ValueError):
-                ReorderBuffer(self.rf, self.log, self.lsq, capacity=invalid)
+                ReorderBuffer(self.rf, self.log, self.lsq,
+                              capacity=invalid, timing=self.timing)
 
     def test_feed_full(self):
         """Test full operation when feeding Instructions."""
@@ -61,7 +69,8 @@ class TestReorderBuffer(unittest.TestCase):
                     rob = ReorderBuffer(self.rf,
                                         rs,
                                         lsq,
-                                        capacity=rob_capacity)
+                                        capacity=rob_capacity,
+                                        timing=self.timing)
 
                     for _ in range(register_limit):
                         ins = self.generate_add()
@@ -76,7 +85,8 @@ class TestReorderBuffer(unittest.TestCase):
     def test_get_queue_id(self):
         """Test that _get_queue_id throws an error on wrap-around."""
         for capacity in [1, 5, 25, 200]:
-            rob = ReorderBuffer(self.rf, self.log, self.lsq, capacity=capacity)
+            rob = ReorderBuffer(self.rf, self.log, self.lsq,
+                                capacity=capacity, timing=self.timing)
             for _ in range(capacity):
                 rob._get_queue_id()
             with self.assertRaises(AssertionError):
@@ -86,7 +96,8 @@ class TestReorderBuffer(unittest.TestCase):
         """Test that commit frees a slot in the ROB."""
         for capacity in [1, 5, 25, 200]:
             log = FeedLog()
-            rob = ReorderBuffer(self.rf, log, self.lsq, capacity=capacity, width=4)
+            rob = ReorderBuffer(self.rf, log, self.lsq, capacity=capacity,
+                                width=4, timing=self.timing)
             # Half fill.
             for _ in range(capacity // 2):
                 rob.feed(self.generate_add())
@@ -116,7 +127,8 @@ class TestReorderBuffer(unittest.TestCase):
                                     self.log,
                                     self.lsq,
                                     capacity=capacity,
-                                    width=width)
+                                    width=width,
+                                    timing=self.timing)
 
                 # Feed instructions into ROB.
                 n_ins = min(random.randint(1, capacity), 32)
@@ -159,7 +171,7 @@ class TestReorderBuffer(unittest.TestCase):
         # Initialize units.
         rs = FeedLog()
         lsq = FeedLog()
-        rob = ReorderBuffer(self.rf, rs, lsq, capacity=32)
+        rob = ReorderBuffer(self.rf, rs, lsq, capacity=32, timing=self.timing)
         self.rf['x4'] = 0
         self.rf['x5'] = 0
 
@@ -190,7 +202,7 @@ class TestReorderBuffer(unittest.TestCase):
         root = FlushableLog()
         rs = FeedLog()
         lsq = FeedLog()
-        rob = ReorderBuffer(self.rf, rs, lsq, capacity=32)
+        rob = ReorderBuffer(self.rf, rs, lsq, capacity=32, timing=self.timing)
         rob.set_pipeline_flush_root(root)
         self.rf['x4'] = 0
         self.rf['x5'] = 10
@@ -218,7 +230,8 @@ class TestReorderBuffer(unittest.TestCase):
     def test_read_conflict_leaves_dispatch_unmodified_until_retry(self):
         rf = RegisterFile(4, gpr_prefix='x', n_banks=1, read_ports=1)
         self.log.reset()
-        rob = ReorderBuffer(rf, self.log, self.lsq, capacity=4)
+        rob = ReorderBuffer(rf, self.log, self.lsq, capacity=4,
+                            timing=self.timing)
         ins = RiscvInstruction(Opcode.ADD, 0, rd=3, rs1=0, rs2=1)
         self.assertEqual(rf.request_read(['x1']), {'x1': 0})
 
@@ -240,7 +253,8 @@ class TestReorderBuffer(unittest.TestCase):
     def test_write_conflict_retries_commit_in_order(self):
         rf = RegisterFile(3, gpr_prefix='x', n_banks=1, write_ports=1)
         self.log.reset()
-        rob = ReorderBuffer(rf, self.log, self.lsq, capacity=4, width=4)
+        rob = ReorderBuffer(rf, self.log, self.lsq, capacity=4, width=4,
+                            timing=self.timing)
         self.assertTrue(rob.feed(RiscvInstruction(Opcode.ADDI, 0, rd=1, rs1=0, imm=1)))
         self.assertTrue(rob.feed(RiscvInstruction(Opcode.ADDI, 4, rd=2, rs1=0, imm=2)))
         rob.tick()
@@ -265,8 +279,9 @@ class TestReorderBuffer(unittest.TestCase):
     def test_memory_order_replay_preserves_older_entries(self):
         root = FlushableLog()
         rs = ReservationStation(capacity=8)
-        lsq = LoadStoreQueue(self.memory, self.bus, capacity=8)
-        rob = ReorderBuffer(self.rf, rs, lsq, capacity=8)
+        lsq = LoadStoreQueue(self.memory, self.bus, capacity=8,
+                             data_forwarding=False)
+        rob = ReorderBuffer(self.rf, rs, lsq, capacity=8, timing=self.timing)
         rob.set_pipeline_flush_root(root)
         self.rf['x2'] = 0
         self.rf['x3'] = 7
@@ -309,7 +324,8 @@ class TestReorderBuffer(unittest.TestCase):
         vector_rf['v2'] = (10, 20, 30, 40)
         reservation_station = FeedLog()
         rob = ReorderBuffer(self.rf, reservation_station, self.lsq,
-                            vector_register_file=vector_rf)
+                            vector_register_file=vector_rf,
+                            timing=self.timing)
         instruction = RiscvInstruction(Opcode.VADD_VV, 0,
                                        rd=3, rs1=1, rs2=2)
         rob.feed(instruction)
@@ -345,7 +361,9 @@ class TestReorderBuffer(unittest.TestCase):
 
                     rs.reset()
                     lsq.reset()
-                    rob = ReorderBuffer(self.rf, rs, lsq, capacity=rob_capacity)
+                    rob = ReorderBuffer(self.rf, rs, lsq,
+                                        capacity=rob_capacity,
+                                        timing=self.timing)
 
                     for _ in range(register_limit):
                         rob.feed(self.generate_add())

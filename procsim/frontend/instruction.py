@@ -1,13 +1,11 @@
 """The record Fetch hands to Decode for one instruction word."""
 
-from dataclasses import dataclass
 from typing import Optional
 
 from procsim.branch.branch_info import BranchInfo
 from procsim.isa.instruction import RiscvInstruction
 
 
-@dataclass
 class FetchedInstruction:
     """One fetched instruction word and everything known about it.
 
@@ -18,11 +16,19 @@ class FetchedInstruction:
 
     pc: int
     instruction_word: int
-    instruction: Optional[RiscvInstruction] = None
-    branch_info: Optional[BranchInfo] = None
+    instruction: Optional[RiscvInstruction]
+    branch_info: Optional[BranchInfo]
+
+    def __init__(self, pc: int, instruction_word: int,
+                 instruction: Optional[RiscvInstruction] = None,
+                 branch_info: Optional[BranchInfo] = None) -> None:
+        self.pc = pc
+        self.instruction_word = instruction_word
+        self.instruction = instruction
+        self.branch_info = branch_info
 
     @property
-    def instruction_str(self):
+    def instruction_str(self) -> str:
         """Readable form used by logs and reports."""
         if self.instruction is not None:
             return str(self.instruction)

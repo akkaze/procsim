@@ -1,3 +1,5 @@
+from typing import Any
+
 from procsim.backend.instructions.instruction import Instruction
 from procsim.backend.result import Result
 from procsim.isa.scalar import ALU_OPERATIONS, UINT32_MASK
@@ -12,8 +14,14 @@ class IntegerLogical(Instruction):
         operand_1, operand_2: Operands for the operation.
     """
 
+    tag: str
+    operation: Any
+    operand_1: Any
+    operand_2: Any
+
     def __init__(self, tag, operation, operand_1, operand_2):
         super().__init__()
+        # Fallback; overridden by PipelineTiming.alu_latency from pipeline.yaml.
         self.DELAY = 2
         self.tag = tag
         self.operation = operation

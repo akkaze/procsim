@@ -1,6 +1,5 @@
-frequency_mhz: 2000.0
 size_bytes: 4096
-line_size_bytes: 32
+line_size_bytes: 64
 associativity: 2
 access_latency_cycles: 0
 mshr_entries: 4

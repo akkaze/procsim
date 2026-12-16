@@ -305,6 +305,6 @@ class AXI4MemoryPort(Clocked):
         pass
 
     @property
-    def average_burst_length(self):
+    def average_burst_length(self) -> float:
         return self.n_burst_beats / self.n_bursts if self.n_bursts else 0.0
 

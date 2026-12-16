@@ -5,10 +5,22 @@ EBREAK_WORD = 0x00100073
 FENCE_WORD = 0x0ff0000f
 
 
+def _instruction_state(ins):
+    """Return the comparable state of a fetched or decoded instruction."""
+    if hasattr(ins, 'instruction_word'):
+        return (ins.pc, ins.instruction_word, ins.instruction, ins.branch_info)
+    return (ins.op, ins.pc, ins.rd, ins.rs1, ins.rs2, ins.rs3, ins.imm,
+            ins.raw, ins.vector, ins.vtype, ins.vl, ins.vm, ins.branch_info)
+
+
 def instruction_list_equal(list1, list2):
-    dict1 = [ins.__dict__ for ins in list1]
-    dict2 = [ins.__dict__ for ins in list2]
-    return dict1 == dict2
+    """Compare two instruction lists field by field.
+
+    Compiled classes have no ``__dict__``, so the fields are listed explicitly
+    instead of comparing attribute dictionaries.
+    """
+    return ([_instruction_state(ins) for ins in list1]
+            == [_instruction_state(ins) for ins in list2])
 
 
 def encode_r(rd, rs1, rs2, funct3, funct7=0, opcode=0x33):

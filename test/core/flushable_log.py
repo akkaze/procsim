@@ -1,7 +1,5 @@
-from procsim.core.flushable import Flushable
-
-class FlushableLog(Flushable):
-    """Flushable logs the number of times flush is called.
+class FlushableLog:
+    """FlushableLog logs the number of times flush is called.
 
     Attributes:
         n_flush: Number of times flush has been called.

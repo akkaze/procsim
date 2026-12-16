@@ -12,11 +12,14 @@ def print_report(soc, config, log):
     main_memory = soc.main_memory
     cpu_config = config['cpu']
 
-    print('ISA: %s' % processor.isa)
+    print('ISA: %s' % processor.isa.isa_string)
     timing = processor.timing
+    print('Pipeline: %d stage(s) x %d cycle(s) = %d cycles'
+          % (timing.pipeline_depth, timing.stage_latency,
+             timing.pipeline_latency))
     print('Pipeline Depth (IF/ID/ALU/Branch/LoadStore/Vector/FP/FP-div/FP-sqrt): '
           '%d/%d/%d/%d/%d/%d/%d/%d/%d'
-          % (1, timing.decode_depth, timing.alu_latency,
+          % (1, timing.pipeline_latency, timing.alu_latency,
              timing.branch_latency, timing.load_store_latency,
              timing.vector_latency, timing.fp_latency,
              timing.fp_div_latency, timing.fp_sqrt_latency))
@@ -80,8 +83,11 @@ def print_report(soc, config, log):
     print('FP Register File Bank Conflicts: %d'
           % fp_register_file.n_conflicts)
     print('CPU Frequency: %.2f MHz' % cpu_config['frequency_mhz'])
-    print('AXI Frequency: %.2f MHz' % config['axi']['frequency_mhz'])
-    print('DRAM Frequency: %.2f MHz' % config['dram']['frequency_mhz'])
+    axi_freq = cpu_config['frequency_mhz'] / config['axi']['clock_divider']
+    print('AXI Frequency: %.2f MHz (CPU / %g)'
+          % (axi_freq, config['axi']['clock_divider']))
+    print('DRAM Frequency: %.2f MHz (from %s)'
+          % (main_memory.frequency_mhz, config['dram']['timing_preset']))
     print('L1I Accesses: %d' % l1i.n_accesses)
     print('L1I Hits: %d' % l1i.n_hits)
     print('L1I Misses: %d' % l1i.n_misses)
@@ -128,3 +134,24 @@ def print_report(soc, config, log):
     print('AXI Bursts: %d' % axi.n_bursts)
     print('AXI Burst Beats: %d' % axi.n_burst_beats)
     print('AXI Average Burst Length: %.2f' % axi.average_burst_length)
+    print_bottleneck_analysis(soc)
+
+
+def print_bottleneck_analysis(soc):
+    """Print the per-cycle stall histogram collected by the profiler."""
+    profiler = getattr(soc, 'bottleneck', None)
+    if profiler is None or not profiler.enabled or not profiler.total:
+        return
+    rob = soc.processor.reorder_buffer
+    fetch = soc.processor.fetch
+    load_store_queue = soc.processor.load_store_queue
+    print('Bottleneck Analysis (cycles sampled: %d):' % profiler.total)
+    for label, cycles, fraction in profiler.summary():
+        print('  %-52s %6d (%5.1f%%)' % (label, cycles, 100 * fraction))
+    print('  Fetched/Committed Instructions: %d/%d (%.2fx speculative work)'
+          % (fetch.n_instructions_fetched, rob.n_committed,
+             fetch.n_instructions_fetched / max(1, rob.n_committed)))
+    print('  Branch Mispredict Flushes: %d' % rob.n_flushes)
+    print('  Memory-Order Replays: %d' % rob.n_memory_order_violations)
+    print('  Store-to-Load Forwarded Loads: %d'
+          % load_store_queue.n_forwarded_loads)

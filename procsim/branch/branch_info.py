@@ -25,4 +25,8 @@ class BranchInfo:
 
     def __eq__(self, other):
         return (isinstance(self, other.__class__)
-                and self.__dict__ == other.__dict__)
+                and self.taken == other.taken
+                and self.taken_addr == other.taken_addr
+                and self.not_taken_addr == other.not_taken_addr
+                and self.addr == other.addr
+                and self.actually_taken == other.actually_taken)

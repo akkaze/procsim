@@ -1,6 +1,6 @@
 from procsim.isa.decoder import decode_instruction
-from procsim.isa.extensions import DEFAULT_ISA, Extension, IsaSpec
 from procsim.isa.instruction import RiscvInstruction
+from procsim.isa.isa_parser import DEFAULT_ISA, Extension, IsaParser
 from procsim.isa.opcode import (
     CONDITIONAL_BRANCHES,
     HALTS,
@@ -22,7 +22,7 @@ from procsim.isa.scalar import (
     s32,
     u32,
 )
-from procsim.isa.vector import ELEN, VLEN, VLMAX, VectorState
+from procsim.isa.vector import ELEN, VLEN, VLMAX, VectorState, VectorValue
 
 __all__ = [
     'ALU_OPERATIONS',
@@ -33,7 +33,7 @@ __all__ = [
     'Extension',
     'HALTS',
     'IMMEDIATE_ALU',
-    'IsaSpec',
+    'IsaParser',
     'JUMPS',
     'LOADS',
     'Opcode',
@@ -48,6 +48,7 @@ __all__ = [
     'VLEN',
     'VLMAX',
     'VectorState',
+    'VectorValue',
     'decode_instruction',
     's32',
     'u32',

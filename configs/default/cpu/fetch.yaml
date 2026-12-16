@@ -1,2 +1,3 @@
-frequency_mhz: 2000.0
 width: 4
+outstanding_requests: 4
+prefetch_next_line: true

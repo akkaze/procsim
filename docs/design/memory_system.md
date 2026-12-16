@@ -163,7 +163,7 @@ LSQ   <-> L1D --+          |
 - `mshr_entries`：并行 Cache line miss 数，L1I/L1D 默认均为 4；
 - `replacement_policy`：`lru` 或 `mru`；
 - L1D 的 `write_policy`：当前固定为 `write_back`；
-- `frequency_mhz`：独立 Cache 时钟。
+- `frequency_mhz`（可选）：独立 Cache 时钟，省略时继承 CPU 时钟。
 
 字地址先除以每行字数得到行号，再拆分 index、tag 和块内偏移。每行字数和组数必须是 2 的幂；相联度可为任意能整除行数的正整数。末尾不足一行的数据按有效字填充并补齐内部行存储。
 

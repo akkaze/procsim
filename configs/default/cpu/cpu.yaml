@@ -6,6 +6,9 @@ n_integer_units: 4
 n_branch_units: 1
 n_vector_units: 1
 n_fp_units: 1
+bottleneck_analysis: true
 branch_predictor:
+  type: bht
   n_entries: 256
   n_prediction_bits: 2
+  history_bits: 8

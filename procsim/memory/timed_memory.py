@@ -47,6 +47,6 @@ class TimedMemory:
         return True
 
     @property
-    def average_latency_cpu_cycles(self):
+    def average_latency_cpu_cycles(self) -> float:
         completed = self.n_reads + self.n_writes - len(self.issue_cycles)
         return (self.total_latency_cpu_cycles / completed) if completed else 0.0

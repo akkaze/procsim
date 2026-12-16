@@ -1,3 +1,5 @@
+from typing import Any
+
 from procsim.backend.instructions.scalar.branch import Branch
 from procsim.backend.result import Result
 from procsim.isa.scalar import UINT32_MASK
@@ -15,8 +17,13 @@ class JumpRegister(Branch):
         imm: Sign-extended byte offset.
     """
 
+    tag: str
+    operand: Any
+    imm: int
+
     def __init__(self, tag, operand, imm):
         super().__init__()
+        # Fallback; overridden by PipelineTiming.jump_latency from pipeline.yaml.
         self.DELAY = 1
         self.tag = tag
         self.operand = operand

@@ -7,6 +7,7 @@ import structlog
 from structlog.testing import capture_logs
 
 from procsim.core.clock import Clock
+from procsim.core.clocked import Clocked
 from procsim.core.logging import configure_logging, get_logger
 from procsim.cpu.register_file import RegisterFile
 from procsim.cli.args import get_args
@@ -69,7 +70,7 @@ class TestLogging(unittest.TestCase):
         self.assertTrue(get_args().debug)
 
 
-class LoggingComponent:
+class LoggingComponent(Clocked):
 
     def operate(self):
         get_logger('test').debug('clock_component_event')

@@ -41,7 +41,7 @@ class MainMemory(Clocked):
         self.data_memory.write(address, value, size)
 
     @property
-    def memory(self):
+    def memory(self) -> dict:
         return self.data_memory.memory
 
     def operate(self):
@@ -54,17 +54,22 @@ class MainMemory(Clocked):
         self.ramulator.finalize()
 
     @property
-    def n_read_transactions(self):
+    def n_read_transactions(self) -> int:
         return self.ramulator.n_read_transactions
 
     @property
-    def n_write_transactions(self):
+    def n_write_transactions(self) -> int:
         return self.ramulator.n_write_transactions
 
     @property
-    def transaction_bytes(self):
+    def frequency_mhz(self) -> float:
+        """DRAM clock frequency derived from the timing preset (MHz)."""
+        return self.ramulator.frequency_mhz
+
+    @property
+    def transaction_bytes(self) -> int:
         return self.ramulator.transaction_bytes
 
     @property
-    def stats(self):
+    def stats(self) -> object:
         return self.ramulator.stats

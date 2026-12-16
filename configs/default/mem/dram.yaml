@@ -1,4 +1,3 @@
-frequency_mhz: 1200.48
 data_rate_mtps: 2400
 channels: 1
 access_size_bytes: 8

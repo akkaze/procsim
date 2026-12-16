@@ -1,12 +1,11 @@
+from typing import Any
+
 from procsim.backend.instructions.instruction import Instruction
 from procsim.backend.result import Result
 from procsim.isa.fp import FP_OPERATIONS
-from procsim.isa.opcode import Opcode
 
-FP_DELAYS = {
-    Opcode.FDIV_S: 10,
-    Opcode.FSQRT_S: 14,
-}
+# Fallback delay only; the ROB overrides this with PipelineTiming values from
+# configs/default/cpu/pipeline.yaml (fp_latency / fp_div_latency / fp_sqrt_latency).
 DEFAULT_FP_DELAY = 4
 
 
@@ -17,10 +16,16 @@ class Floating(Instruction):
     ``None`` so that unary and fused operations share one instruction class.
     """
 
+    tag: str
+    operation: Any
+    operand_1: Any
+    operand_2: Any
+    operand_3: Any
+
     def __init__(self, tag, operation, operand_1=None, operand_2=None,
                  operand_3=None):
         super().__init__()
-        self.DELAY = FP_DELAYS.get(operation, DEFAULT_FP_DELAY)
+        self.DELAY = DEFAULT_FP_DELAY
         self.tag = tag
         self.operation = operation
         self.operand_1 = operand_1

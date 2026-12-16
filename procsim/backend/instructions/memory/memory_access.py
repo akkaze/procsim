@@ -1,4 +1,5 @@
 import abc
+from typing import Any
 
 from procsim.backend.instructions.instruction import Instruction
 from procsim.isa.scalar import UINT32_MASK
@@ -15,8 +16,18 @@ class MemoryAccess(Instruction):
         imm: Byte offset added to the base address.
     """
 
-    def __init__(self, tag, base, uid=None, spec_exec=None, imm=0):
+    tag: str
+    base: Any
+    imm: int
+    burst_type: str
+    uid: Any
+    spec_exec: Any
+    forwarded: bool
+    memory_pending: bool
+
+    def __init__(self, tag, base, uid=None, spec_exec=None, imm=0) -> None:
         super().__init__()
+        # Fallback; overridden by PipelineTiming.load_store_latency from pipeline.yaml.
         self.DELAY = 4
         self.tag = tag
         self.base = base
@@ -28,14 +39,14 @@ class MemoryAccess(Instruction):
         self.memory_pending = False
 
     @property
-    def address(self):
+    def address(self) -> int | None:
         """Return the byte address, or None while the base is unresolved."""
         if isinstance(self.base, int):
             return (self.base + self.imm) & UINT32_MASK
         return None
 
     @address.setter
-    def address(self, address):
+    def address(self, address: int) -> None:
         self.base = address
         self.imm = 0
 

@@ -1,15 +1,17 @@
 import abc
 
-from procsim.backend.subscriber import Subscriber
-
-class Instruction(Subscriber):
+class Instruction:
     """Base class for all instructions.
 
     Attributes:
-        DELAY: Default instruction-execution delay.
+        DELAY: Fallback execution delay. The ROB overrides this at dispatch
+            time with ``PipelineTiming.instruction_delay(op)``, whose values
+            come from ``configs/default/cpu/pipeline.yaml``.
     """
 
-    def __init__(self):
+    DELAY: int
+
+    def __init__(self) -> None:
         self.DELAY = 1
 
     @abc.abstractmethod

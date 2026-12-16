@@ -18,7 +18,7 @@ programs/ipc_peak.S` 重新生成。*
 ### 环境要求
 
 - Python 3.12 或更高版本
-- Rust 工具链（可选，用于构建 Rust 指令解码加速器）
+- C 编译器（可选，仅用于把 `mypyc` 产物编成 C 扩展）
 
 ### 安装依赖
 
@@ -28,19 +28,25 @@ make install
 python3 -m pip install -r requirements.txt
 ```
 
-### 构建 Rust 加速器（可选）
+### 编译为 C 扩展（可选）
 
-Rust 加速器用 `maturin`/`cargo` 编译为共享库，加载后可加速指令解码。不构建
-时模拟器会自动回退到纯 Python 解码器，功能完全一致。
+用 `mypyc` 把纯 Python 源码编译成 C 扩展。功能、输出与统计结果和解释执行
+完全一致，两种模式下全量单元测试都通过：
 
 ```sh
-make accel
+pip install mypy
+make mypyc
 # 等价于
-cargo build --release --manifest-path rust/Cargo.toml
-cp rust/target/release/lib_procsim_accel.so procsim/isa/_procsim_accel.so
+python3 setup.py build_ext --inplace
 ```
 
-通过环境变量 `PROCSIM_NO_ACCEL=1` 可强制使用纯 Python 解码器，便于对比调试。
+编译产物是与源文件同目录的 `.so`（已被 `.gitignore` 忽略），Python 会自动
+优先导入；删除这些 `.so` 或执行 `make clean-mypyc` 即回到解释执行。
+
+少数模块刻意不参与编译（见 `setup.py`）：`__main__`（`python -m procsim` 需要
+源码）、`Clocked` 基类（用 `@mypyc_attr(allow_interpreted_subclasses=True)` 允许
+测试桩以解释型子类继承）、以及 Ramulator2 桥接层（测试需要替换模块级符号，
+编译后的模块无法被 monkeypatch）。
 
 ### 运行程序
 
@@ -238,11 +244,12 @@ A/D/C。大小写与下划线不敏感，`RV32I_M_F` 与 `rv32imf` 等价。
 
 ### 流水线深度
 
-`cpu/pipeline.yaml` 集中管理流水线深度：`decode_depth` 以及 ALU、分支、跳转、
-load/store、向量、浮点的延迟（长延迟操作使用 `fp_div_latency`/`fp_sqrt_latency`）。
-默认值与历史硬编码延迟一致，因此仅当该文件变更时时序才会改变。L1I 命中延迟
-保留在 `l1i.yaml` 中，AXI/DRAM 延迟保留在内存配置中。最终报告的
-`Pipeline Depth` 行打印当前生效的深度。
+`cpu/pipeline.yaml` 集中管理流水线深度：`pipeline_depth`（流水线级数）与
+`stage_latency`（每级延迟周期），以及 ALU、分支、跳转、load/store、
+向量、浮点的延迟（长延迟操作使用 `fp_div_latency`/`fp_sqrt_latency`）。
+前端流水延迟为二者乘积，默认值与历史硬编码延迟一致，因此仅当该文件变更时时序
+才会改变。L1I 命中延迟保留在 `l1i.yaml` 中，AXI/DRAM 延迟保留在内存配置中。最终
+报告的 `Pipeline Depth` 行打印当前生效的深度。
 
 ### AXI 总线
 
@@ -278,17 +285,19 @@ python3 -m procsim programs/fib.elf --no-console-output --debug 2>debug.log
 
 ## 测试
 
-项目使用 `unittest` 编写测试，存放于 `test/` 目录。可在带 Rust 加速器与纯
-Python 解码器两种模式下运行：
+项目使用 `unittest` 编写测试，存放于 `test/` 目录。纯 Python 与 `mypyc` 编译
+两种模式下测试全量通过：
 
 ```sh
-# 带 Rust 加速器
+# 纯 Python
 python3 -m unittest discover -s test -q
 
-# 强制纯 Python 解码器
-PROCSIM_NO_ACCEL=1 python3 -m unittest discover -s test -q
+# mypyc 编译模式（先按上文编译一次）
+python3 setup.py build_ext --inplace
+python3 -m unittest discover -s test -q
 ```
 
 CI 工作流（`.github/workflows/ci.yml`）在每次 push 到 `master`/`main` 或发起
-PR 时自动运行，包括：安装依赖、构建 Rust 加速器、字节码编译、双模式单元测试
-以及 `fib.S`、`fp_arithmetic.S`、`vector_add.S` 三个 CLI 冒烟测试。
+PR 时自动运行，包括：安装依赖、字节码编译、纯 Python 单元测试、`mypyc` 构建
+后的单元测试，以及 `fib.S`、`fp_arithmetic.S`、`vector_add.S` 三个 CLI 冒烟
+测试。

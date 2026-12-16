@@ -57,73 +57,50 @@ def main():
             isa=args.isa,
         )
         soc = SoC(program, config, options)
+        trace_file = str(source) + '.trace.csv'
 
         try:
-            _run(soc, args)
+            _run(soc, args, trace_file)
         except EndOfProgram:
             if args.console_output:
                 print('end:\t' + soc.console_output())
             print_report(soc, config, log)
+            print('Performance Trace: %s' % trace_file)
+            if args.plot_gif:
+                print('Performance GIF: %s' % args.plot_gif)
             soc.finalize()
     finally:
         if temp_dir is not None:
             temp_dir.cleanup()
 
 
-def _run(soc, args):
+def _run(soc, args, trace_file):
     clock = soc.clock
-    processor = soc.processor
-    reorder_buffer = processor.reorder_buffer
+    from procsim.core.tracing.trace import PerformanceTracer
+    tracer = PerformanceTracer(soc)
+    clock.register(tracer)
+    plot = None
+    if args.plot or args.plot_gif:
+        from procsim.cli.live_plot import LivePlot
+        plot = LivePlot(soc, tracer, gif_path=args.plot_gif,
+                        interactive=args.plot)
 
-    if args.plot:
-        import matplotlib.pyplot as plt
+    try:
+        while True:
+            out = str(clock.n_ticks) + ':\t' + soc.console_output()
 
-        cycles = []
-        ins_per_cycle = []
-        bpr = []
-        plt.ion()
+            if args.step_execution:
+                if args.console_output:
+                    out = ''
+                input(out)
+            elif args.console_output:
+                print(out)
 
-        ax1 = plt.subplot(211)
-        ax1.set_ylim(0, processor.superscalar_width)
-        ax1.set_ylabel('Instructions/Cycle')
-        ax1.set_xlim(0, 1)
-        ax1.set_xlabel('CPU Cycle')
-        ax1.set_title('Average Instruction Throughput')
-        graph1 = ax1.plot(cycles, ins_per_cycle)[0]
+            soc.tick()
 
-        ax2 = plt.subplot(212)
-        ax2.set_ylim(0, 1.0)
-        ax2.set_ylabel('Branch Prediction Accuracy')
-        ax2.set_xlim(0, 1)
-        ax2.set_xlabel('CPU Cycle')
-        ax2.set_title('Average Branch Prediction Accuracy')
-        graph2 = ax2.plot(cycles, bpr)[0]
-
-    while True:
-        out = str(clock.n_ticks) + ':\t' + soc.console_output()
-
-        if args.step_execution:
-            if args.console_output:
-                out = ''
-            input(out)
-        elif args.console_output:
-            print(out)
-
-        # Update graph.
-        if args.plot:
-            cycles.append(clock.n_ticks)
-            ins_per_cycle.append(reorder_buffer.n_committed / max(1, clock.n_ticks))
-            bpr.append(max(1, reorder_buffer.n_branch_correct)
-                       / max(1, (reorder_buffer.n_branch_correct
-                                 + reorder_buffer.n_branch_incorrect)))
-
-            ax1.set_xlim(0, clock.n_ticks + 2)
-            graph1.set_data(cycles, ins_per_cycle)
-
-            ax2.set_xlim(0, clock.n_ticks + 2)
-            graph2.set_data(cycles, bpr)
-
-            plt.draw()
-            plt.pause(0.01)
-
-        soc.tick()
+            if plot is not None:
+                plot.update()
+    finally:
+        tracer.write_csv(trace_file)
+        if plot is not None:
+            plot.close()

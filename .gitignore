@@ -103,3 +103,4 @@ ENV/
 # Generated example executables and decoded listings
 programs/*.elf
 programs/*.disasm
+programs/*.trace.csv

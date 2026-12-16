@@ -1,5 +1,5 @@
-frequency_mhz: 2000.0
-decode_depth: 1
+pipeline_depth: 1
+stage_latency: 1
 alu_latency: 2
 branch_latency: 2
 jump_latency: 1

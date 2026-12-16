@@ -69,11 +69,11 @@ class RegisterFile(Clocked):
         self.n_write_conflicts = 0
 
     @property
-    def n_denied(self):
+    def n_denied(self) -> int:
         return self.n_read_denied + self.n_write_denied
 
     @property
-    def n_conflicts(self):
+    def n_conflicts(self) -> int:
         return self.n_read_conflicts + self.n_write_conflicts
 
     def request_read(self, names):

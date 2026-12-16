@@ -4,10 +4,12 @@
 
 `RegisterFile` 使用标量 `Register` 保存 `x0–x31` 和独立 PC；
 `VectorRegisterFile` 使用独立的 `VectorRegister` 保存 `v0–v31`，每个寄存器包含
-VLEN=128 对应的 4 个 32-bit lane；`FpRegisterFile` 使用 `Register` 保存
+VLEN=128 对应的 4 个 32-bit lane，lane 数据统一由具名类型 `VectorValue`
+承载（而不是匿名 tuple），`vle32.v`、`vadd.*`、`vse32.v` 与 ROB 写回均使用
+该类型；`FpRegisterFile` 使用 `Register` 保存
 `f0–f31`，每个寄存器是一个 32-bit IEEE 754 位模式。三个类没有继承关系，
 也不共享存储、Bank、读写端口、仲裁状态、时钟或统计。ROB 根据 `x/v/f`
-寄存器名前缀选择读写路径，FP 运算的舍入与异常标志由 `isa/fp.py` 负责。
+寄存器名前缀选择读写路径，FP 运算的舍入与异常标志由 `isa/fp/`（`state`/`bits`/`ops`/`dispatch`）负责。
 
 ## 配置
 
@@ -16,17 +18,18 @@ VLEN=128 对应的 4 个 32-bit lane；`FpRegisterFile` 使用 `Register` 保存
 
 ```yaml
 # register_file.yaml / vector_register_file.yaml
-frequency_mhz: 2000.0
 n_banks: 4
 read_ports: 2
 write_ports: 1
 
 # fp_register_file.yaml
-frequency_mhz: 2000.0
 n_banks: 4
 read_ports: 3
 write_ports: 1
 ```
+
+三份配置均省略 `frequency_mhz`，默认继承 CPU 时钟（`cpu.yaml`）。
+如需异频，可在对应 YAML 中显式设置 `frequency_mhz` 覆盖。
 
 三份配置使用 4 Bank 和 1 个写端口，但配置和仲裁互不影响。FP 文件每 Bank
 提供 3 个读端口，因为一条 FMA 最多同时读取三个 f 源操作数。GPR/VRF/FPF
