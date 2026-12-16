@@ -48,7 +48,7 @@ jobs:
 
       - name: Build the mypyc extension
         run: |
-          pip install mypy
+          pip install mypy setuptools
           python setup.py build_ext --inplace
 
       - name: Unit tests (mypyc build)
